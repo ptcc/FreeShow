@@ -215,6 +215,8 @@ const parentPort = (process as any).parentPort
 if (parentPort) {
     let driver: WhisperDriver | null = null
     let release: (() => Promise<void>) | null = null
+    // context that arrives while the model is loading
+    let pendingContext: { prompt: string; language?: string } | null = null
     const post = (msg: WhisperWorkerResponse) => parentPort.postMessage(msg)
 
     setInterval(() => post({ type: "alive" }), 5000).unref?.()
@@ -236,11 +238,14 @@ if (parentPort) {
                     onLog: (message) => post({ type: "log", message })
                 })
                 await driver.start()
+                if (pendingContext) driver.setPrompt(pendingContext.prompt, pendingContext.language)
+                pendingContext = null
                 post({ type: "ready" })
             } else if (data.type === "audio") {
                 driver?.pushAudio(data.data)
             } else if (data.type === "context") {
-                driver?.setPrompt(data.prompt, data.language)
+                if (driver) driver.setPrompt(data.prompt, data.language)
+                else pendingContext = { prompt: data.prompt, language: data.language }
             } else if (data.type === "stop") {
                 await driver?.stop()
                 driver = null

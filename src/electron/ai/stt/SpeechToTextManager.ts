@@ -73,6 +73,7 @@ export class SpeechToText {
     static setContext(context: string, language?: string) {
         this.context = { prompt: context, language }
         if (this.transcriberEngine instanceof WhisperTranscriber) this.transcriberEngine.setPrompt(context, language)
+        else if (!this.transcriberEngine) console.info(`[whisper] context kept for when the transcription starts (${context.length} chars)`)
     }
 
     private static async createEngine(engine: string, options: SttEngineOptions): Promise<{ transcriber: SttEngine } | { error: string }> {

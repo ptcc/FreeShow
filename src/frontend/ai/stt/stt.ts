@@ -31,9 +31,6 @@ export class SpeechToText {
         }
         if (!captured.ok) return captured
 
-        // song lyrics as context for the engine (sent before it starts)
-        LyricsFollower.start()
-
         const started = await this.restartEngine(operationId)
         if (operationId !== this.sessionToken) {
             this.stopCapture()
@@ -50,6 +47,8 @@ export class SpeechToText {
 
     static async restartEngine(operationId?: number) {
         const token = operationId ?? ++this.sessionToken
+        // song lyrics as context for the engine (sent before it starts; does nothing if already started)
+        LyricsFollower.start()
         const engine = resolveSttEngine()
         // the app language, for engines that need to be told the language
         const engineOptions = { ...(get(ai)?.stt?.engineOptions?.[engine] || {}), defaultLanguage: get(language).split(/[_-]/)[0] }

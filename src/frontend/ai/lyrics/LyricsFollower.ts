@@ -10,6 +10,7 @@ import { ai, aiLyricsCandidates, outLocked, outputs, showsCache } from "../../st
 import { buildLyricsPrompt, detectLyricsLanguage, getSongSectionType, LyricsSession, type FollowAction, type Song } from "./lyricsSession"
 
 const PENDING_TIMEOUT = 30000
+const CONTEXT_CHECK_MS = 2000
 
 // App glue: feeds the transcript to the LyricsSession and carries out what it decides.
 export class LyricsFollower {
@@ -47,13 +48,21 @@ export class LyricsFollower {
     /** while listening: give the speech recognition the text (song lyrics) on the output */
     static start() {
         if (this.contextListener) return
-        this.contextListener = outputs.subscribe(() => {
+        const update = () => {
             try {
                 this.sendContext()
             } catch (err) {
                 console.error("Lyrics context error:", err)
+                sendMain(Main.LOG, `[lyrics] context error: ${String((err as Error)?.message || err)}`)
             }
-        })
+        }
+        const unsubscribe = outputs.subscribe(update)
+        // also checked regularly: the lyrics make a big difference to the transcription
+        const timer = setInterval(update, CONTEXT_CHECK_MS)
+        this.contextListener = () => {
+            unsubscribe()
+            clearInterval(timer)
+        }
     }
 
     private static sendContext() {
@@ -68,7 +77,9 @@ export class LyricsFollower {
 
         if (context === this.lastContext) return
         this.lastContext = context
-        sendMain(Main.AI_STT_CONTEXT, { context, language: detectLyricsLanguage(context) })
+        const language = detectLyricsLanguage(context)
+        sendMain(Main.LOG, `[lyrics] context for the transcription: ${context ? `${context.length} chars (${language || "language?"})` : "none"}`)
+        sendMain(Main.AI_STT_CONTEXT, { context, language })
     }
 
     private static process() {
