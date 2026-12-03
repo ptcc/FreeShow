@@ -6,7 +6,7 @@ import type { DriverCallbacks, TranscriberSegment, TranscriptionDriver } from ".
 // Its big advantage over the streaming engine: it understands singing with a band, especially when
 // it is given the song's lyrics as context (the "prompt").
 
-export type WhisperWorkerRequest = { type: "start"; language?: string; modelPath: string; runtimePath: string; useGpu?: boolean; prompt?: string } | { type: "audio"; data: Uint8Array } | { type: "context"; prompt: string } | { type: "stop" }
+export type WhisperWorkerRequest = { type: "start"; language?: string; defaultLanguage?: string; modelPath: string; runtimePath: string; useGpu?: boolean; prompt?: string; promptLanguage?: string } | { type: "audio"; data: Uint8Array } | { type: "context"; prompt: string; language?: string } | { type: "stop" }
 export type WhisperWorkerResponse = { type: "ready" } | { type: "segment"; segment: TranscriberSegment } | { type: "interim"; text: string } | { type: "error"; message: string } | { type: "stopped" } | { type: "alive" }
 
 export interface WhisperWord {
@@ -35,11 +35,14 @@ export function isHallucination(text: string) {
 // "Ôôôôôôôôô" (a sung vowel, or a decoding loop): not a word
 const isNoise = (word: string) => /(.)\1{4,}/iu.test(word.normalize("NFD").replace(/\p{M}/gu, ""))
 
-type WhisperDriverOptions = DriverCallbacks & { language?: string; prompt?: string; transcribe: WhisperTranscribe }
+// language: set by the user; promptLanguage: of the song lyrics; defaultLanguage: of the app.
+// Whisper must be told: guessing it on a few seconds of singing gives other languages.
+type WhisperDriverOptions = DriverCallbacks & { language?: string; defaultLanguage?: string; prompt?: string; promptLanguage?: string; transcribe: WhisperTranscribe }
 
 export class WhisperDriver implements TranscriptionDriver {
     private options: WhisperDriverOptions
     private prompt: string
+    private promptLanguage: string
     private stopped = false
     private busy: Promise<void> | null = null
 
@@ -54,6 +57,7 @@ export class WhisperDriver implements TranscriptionDriver {
     constructor(options: WhisperDriverOptions) {
         this.options = options
         this.prompt = options.prompt || ""
+        this.promptLanguage = options.promptLanguage || ""
     }
 
     start() {
@@ -67,8 +71,13 @@ export class WhisperDriver implements TranscriptionDriver {
         await this.run(true)
     }
 
-    setPrompt(prompt: string) {
+    setPrompt(prompt: string, language?: string) {
         this.prompt = prompt
+        this.promptLanguage = language || ""
+    }
+
+    get language() {
+        return this.options.language || this.promptLanguage || this.options.defaultLanguage || ""
     }
 
     pushAudio(data: Uint8Array) {
@@ -98,7 +107,7 @@ export class WhisperDriver implements TranscriptionDriver {
         let words: WhisperWord[] = []
         if (rms(audio) >= SILENCE_RMS) {
             try {
-                words = await this.options.transcribe(audio, { language: this.options.language, prompt: this.prompt || undefined })
+                words = await this.options.transcribe(audio, { language: this.language || undefined, prompt: this.prompt || undefined })
             } catch (err) {
                 this.options.onError(String((err as Error)?.message || err))
                 return
@@ -124,14 +133,14 @@ export class WhisperDriver implements TranscriptionDriver {
 
         if (stable.length) {
             this.utteranceOpen = true
-            this.emit({ text: stable.map((w) => w.text).join(" "), startMs: stable[0].startMs, endMs: stable[stable.length - 1].endMs, language: this.options.language })
+            this.emit({ text: stable.map((w) => w.text).join(" "), startMs: stable[0].startMs, endMs: stable[stable.length - 1].endMs, language: this.language })
             this.committedMs = stable[stable.length - 1].endMs
         }
 
         // nothing new for a while: close the utterance (some consumers wait for it)
         if (this.utteranceOpen && (final || (!fresh.length && endMs - this.committedMs > 2 * STABLE_MS))) {
             this.utteranceOpen = false
-            this.emit({ text: "", startMs: this.committedMs, endMs, utteranceEnd: true, language: this.options.language })
+            this.emit({ text: "", startMs: this.committedMs, endMs, utteranceEnd: true, language: this.language })
         }
 
         this.options.onInterim?.(final ? "" : interim.map((w) => w.text).join(" "))
@@ -167,7 +176,8 @@ export function tokensToWords(segments: { text: string; t0: number; t1: number }
             words.push({ text: s.text.trim(), startMs: s.t0, endMs: s.t1 })
         }
     })
-    return words.filter((w) => w.text)
+    // "♪", punctuation alone, ... are not words
+    return words.map((w) => ({ ...w, text: w.text.replace(/[♪♫♬]/g, "").trim() })).filter((w) => /\p{L}|\p{N}/u.test(w.text))
 }
 
 // the native whisper.cpp module (@fugood/node-whisper-<platform>, downloaded at runtime)
@@ -201,6 +211,8 @@ if (parentPort) {
                 release = whisper.release
                 driver = new WhisperDriver({
                     language: data.language,
+                    defaultLanguage: data.defaultLanguage,
+                    promptLanguage: data.promptLanguage,
                     prompt: data.prompt,
                     transcribe: whisper.transcribe,
                     onSegment: (segment) => post({ type: "segment", segment }),
@@ -212,7 +224,7 @@ if (parentPort) {
             } else if (data.type === "audio") {
                 driver?.pushAudio(data.data)
             } else if (data.type === "context") {
-                driver?.setPrompt(data.prompt)
+                driver?.setPrompt(data.prompt, data.language)
             } else if (data.type === "stop") {
                 await driver?.stop()
                 driver = null

@@ -98,3 +98,36 @@ describe("WhisperDriver.pushAudio", () => {
         expect(calls).toBe(0)
     })
 })
+
+describe("WhisperDriver language", () => {
+    it("uses the setting, else the lyrics language, else the app language", async () => {
+        const languages: (string | undefined)[] = []
+        const transcribe: WhisperTranscribe = async (_audio, options) => {
+            languages.push(options.language)
+            return []
+        }
+        const loud = () => new Uint8Array(new Int16Array(1600 * 16).map((_, i) => (i % 2 ? 8000 : -8000)).buffer)
+        const run = async (d: WhisperDriver) => {
+            d.pushAudio(loud())
+            await d.stop()
+        }
+
+        await run(new WhisperDriver({ defaultLanguage: "en", transcribe, onSegment: () => {}, onError: () => {} }))
+        const d = new WhisperDriver({ defaultLanguage: "en", transcribe, onSegment: () => {}, onError: () => {} })
+        d.setPrompt("Cantarei Teu amor", "pt")
+        await run(d)
+        await run(new WhisperDriver({ language: "es", promptLanguage: "pt", defaultLanguage: "en", transcribe, onSegment: () => {}, onError: () => {} }))
+
+        expect(languages.filter((l, i) => i === 0 || l !== languages[i - 1])).toEqual(["en", "pt", "es"])
+    })
+
+    it("drops music symbols", () => {
+        expect(
+            tokensToWords([
+                { text: " ♪", t0: 0, t1: 100 },
+                { text: " Santo", t0: 100, t1: 400 },
+                { text: " ♪", t0: 400, t1: 500 }
+            ]).map((x) => x.text)
+        ).toEqual(["Santo"])
+    })
+})

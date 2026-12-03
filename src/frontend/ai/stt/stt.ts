@@ -1,7 +1,7 @@
 import { get, writable } from "svelte/store"
 import { Main } from "../../../types/IPC/Main"
 import { requestMain, sendMain } from "../../IPC/main"
-import { ai } from "../../stores"
+import { ai, language } from "../../stores"
 import { LyricsFollower } from "../lyrics/LyricsFollower"
 
 export const audioLevelStore = writable<number>(0.0)
@@ -51,7 +51,8 @@ export class SpeechToText {
     static async restartEngine(operationId?: number) {
         const token = operationId ?? ++this.sessionToken
         const engine = resolveSttEngine()
-        const engineOptions = get(ai)?.stt?.engineOptions?.[engine] || {}
+        // the app language, for engines that need to be told the language
+        const engineOptions = { ...(get(ai)?.stt?.engineOptions?.[engine] || {}), defaultLanguage: get(language).split(/[_-]/)[0] }
 
         const result = await requestMain(Main.AI_LISTEN_START, { engine, engineOptions }, undefined, 60000)
 

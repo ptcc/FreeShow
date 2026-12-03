@@ -386,3 +386,24 @@ export function buildLyricsPrompt(song: Song, index: number, maxChars = PROMPT_M
     }
     return prompt
 }
+
+// Language of the lyrics, from common words (speech recognition must be told it: guessing it on a few
+// seconds of singing goes wrong). "" when unsure.
+const LANGUAGE_WORDS: Record<string, string[]> = {
+    pt: ["eu", "meu", "minha", "teu", "tua", "nao", "voce", "com", "pra", "para", "sou", "ti", "nos", "senhor", "deus", "esta", "tudo", "coracao", "seu", "sua", "vem", "ao", "do", "da", "em", "nosso"],
+    es: ["yo", "mi", "tu", "el", "los", "las", "con", "para", "soy", "ti", "senor", "dios", "esta", "todo", "corazon", "su", "ven", "al", "del", "en", "nuestro", "y", "muy"],
+    en: ["i", "my", "you", "your", "the", "and", "of", "to", "is", "are", "with", "lord", "god", "all", "heart", "we", "our", "will", "be", "for", "in"],
+    fr: ["je", "mon", "ma", "tu", "ton", "le", "les", "et", "avec", "pour", "suis", "toi", "seigneur", "dieu", "tout", "coeur", "nous", "notre", "est", "des", "du"],
+    de: ["ich", "mein", "du", "dein", "der", "die", "das", "und", "mit", "fur", "bin", "dir", "herr", "gott", "alles", "herz", "wir", "unser", "ist", "nicht", "ein"],
+    it: ["io", "mio", "tu", "tuo", "il", "gli", "e", "con", "per", "sono", "te", "signore", "dio", "tutto", "cuore", "noi", "nostro", "che", "del", "della", "non"],
+    nl: ["ik", "mijn", "jij", "jouw", "de", "het", "en", "met", "voor", "ben", "u", "heer", "god", "alles", "hart", "wij", "ons", "is", "niet", "een", "van"]
+}
+export function detectLyricsLanguage(text: string): string {
+    const words = normalizeWords(text)
+    if (words.length < 8) return ""
+    const scores = Object.entries(LANGUAGE_WORDS).map(([lang, list]) => ({ lang, hits: words.filter((w) => list.includes(w)).length }))
+    scores.sort((a, b) => b.hits - a.hits)
+    const [best, second] = scores
+    if (best.hits < 3 || best.hits < second.hits * 1.5) return ""
+    return best.lang
+}

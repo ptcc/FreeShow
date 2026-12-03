@@ -165,15 +165,7 @@ export class LLMManager {
             }
             return { role, content }
         })
-        const systemPrompt =
-            options.systemPrompt ||
-            (sessionKey.startsWith("overlay")
-                ? getSlideChatSystemPrompt("overlay", getEditItems())
-                : sessionKey.startsWith("template")
-                  ? getSlideChatSystemPrompt("template", getEditItems())
-                  : sessionKey.includes("slide")
-                    ? getSlideChatSystemPrompt("slide", getEditItems())
-                    : CHAT_SYSTEM_PROMPT)
+        const systemPrompt = options.systemPrompt || (sessionKey.startsWith("overlay") ? getSlideChatSystemPrompt("overlay", getEditItems()) : sessionKey.startsWith("template") ? getSlideChatSystemPrompt("template", getEditItems()) : sessionKey.includes("slide") ? getSlideChatSystemPrompt("slide", getEditItems()) : CHAT_SYSTEM_PROMPT)
 
         const isSlideTarget = sessionKey.startsWith("overlay") || sessionKey.startsWith("template") || sessionKey.includes("slide")
         const defaultSchema = isSlideTarget ? SLIDE_CHAT_RESPONSE_SCHEMA : CHAT_RESPONSE_SCHEMA

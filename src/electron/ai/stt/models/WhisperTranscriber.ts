@@ -20,14 +20,16 @@ export class WhisperTranscriber {
     private fallback: { driver: WhisperDriver; release: () => Promise<void> } | null = null
     private stopped = false
     private prompt: string
+    private promptLanguage: string
 
     private readyResolve: ((ok: boolean) => void) | null = null
     private stoppedResolve: (() => void) | null = null
     private startErrorMessage = ""
 
-    constructor(options: SttEngineOptions, prompt: string, onSegment: (segment: TranscriberSegment) => void, onError: (message: string) => void, onInterim?: (text: string) => void) {
+    constructor(options: SttEngineOptions, context: { prompt: string; language?: string }, onSegment: (segment: TranscriberSegment) => void, onError: (message: string) => void, onInterim?: (text: string) => void) {
         this.options = options
-        this.prompt = prompt
+        this.prompt = context.prompt
+        this.promptLanguage = context.language || ""
         this.onSegment = onSegment
         this.onError = onError
         this.onInterim = onInterim
@@ -37,10 +39,12 @@ export class WhisperTranscriber {
         return {
             type: "start",
             language: this.options.language,
+            defaultLanguage: this.options.defaultLanguage,
             modelPath: WhisperSetupManager.getModelPath(),
             runtimePath: WhisperSetupManager.getRuntimePath(),
             useGpu: true,
-            prompt: this.prompt
+            prompt: this.prompt,
+            promptLanguage: this.promptLanguage
         }
     }
 
@@ -51,7 +55,7 @@ export class WhisperTranscriber {
         // no utility process (should not happen in Electron): run here
         const request = this.startRequest as Extract<WhisperWorkerRequest, { type: "start" }>
         const whisper = await createWhisperCpp(request.runtimePath, request.modelPath, true)
-        const driver = new WhisperDriver({ language: request.language, prompt: this.prompt, transcribe: whisper.transcribe, onSegment: this.onSegment, onInterim: this.onInterim, onError: this.onError })
+        const driver = new WhisperDriver({ language: request.language, defaultLanguage: request.defaultLanguage, prompt: this.prompt, promptLanguage: this.promptLanguage, transcribe: whisper.transcribe, onSegment: this.onSegment, onInterim: this.onInterim, onError: this.onError })
         this.fallback = { driver, release: whisper.release }
         return true
     }
@@ -87,10 +91,11 @@ export class WhisperTranscriber {
     }
 
     // the lyrics of the song being sung: helps Whisper a lot with singing
-    setPrompt(prompt: string) {
+    setPrompt(prompt: string, language?: string) {
         this.prompt = prompt
-        if (this.child) this.post(this.child, { type: "context", prompt })
-        else this.fallback?.driver.setPrompt(prompt)
+        this.promptLanguage = language || ""
+        if (this.child) this.post(this.child, { type: "context", prompt, language })
+        else this.fallback?.driver.setPrompt(prompt, language)
     }
 
     private async startWorker(): Promise<boolean> {

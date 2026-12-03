@@ -22,6 +22,7 @@ export interface SttEngineOptions {
     customPath?: string
 
     language?: string // transcription language
+    defaultLanguage?: string // app language: used by engines that need one when "language" is not set
     model?: string
     customModelPath?: string
 

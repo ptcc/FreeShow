@@ -7,7 +7,7 @@ import { _show } from "../../components/helpers/shows"
 import { Main } from "../../../types/IPC/Main"
 import { sendMain } from "../../IPC/main"
 import { ai, aiLyricsCandidates, outLocked, outputs, showsCache } from "../../stores"
-import { buildLyricsPrompt, getSongSectionType, LyricsSession, type FollowAction, type Song } from "./lyricsSession"
+import { buildLyricsPrompt, detectLyricsLanguage, getSongSectionType, LyricsSession, type FollowAction, type Song } from "./lyricsSession"
 
 const PENDING_TIMEOUT = 30000
 
@@ -44,7 +44,7 @@ export class LyricsFollower {
         this.lastContext = ""
     }
 
-    /** while listening: give the speech recognition the lyrics of the song on the output */
+    /** while listening: give the speech recognition the text (song lyrics) on the output */
     static start() {
         if (this.contextListener) return
         this.contextListener = outputs.subscribe(() => {
@@ -57,10 +57,10 @@ export class LyricsFollower {
     }
 
     private static sendContext() {
-        const settings = get(ai).lyrics
+        // (also when not following: the text on the output helps the transcription)
         let context = ""
         const out = getFirstActiveOutput()?.out?.slide
-        if (settings?.mode && settings.mode !== "off" && out?.id && !out.type && typeof out.index === "number" && get(showsCache)[out.id]) {
+        if (out?.id && !out.type && typeof out.index === "number" && get(showsCache)[out.id]) {
             const layoutId = this.getLayoutId(out)
             const refs: LayoutRef[] = _show(out.id).layouts([layoutId]).ref()?.[0] || []
             if (refs[out.index]) context = buildLyricsPrompt(this.getSong(out.id, layoutId, refs), out.index)
@@ -68,7 +68,7 @@ export class LyricsFollower {
 
         if (context === this.lastContext) return
         this.lastContext = context
-        sendMain(Main.AI_STT_CONTEXT, { context })
+        sendMain(Main.AI_STT_CONTEXT, { context, language: detectLyricsLanguage(context) })
     }
 
     private static process() {

@@ -16,7 +16,7 @@ export class SpeechToText {
     static sessionToken = 0
     private static segmentListeners = new Set<SegmentListener>()
     // what is being sung or said (song lyrics): engines that can use it transcribe better with it
-    private static context = ""
+    private static context: { prompt: string; language?: string } = { prompt: "" }
 
     static async listen(engine: string, options: SttEngineOptions): Promise<{ started: boolean; error?: string }> {
         await this.stopInternal(false)
@@ -70,9 +70,9 @@ export class SpeechToText {
         this.transcriberEngine?.pushAudio(buffer)
     }
 
-    static setContext(context: string) {
-        this.context = context
-        if (this.transcriberEngine instanceof WhisperTranscriber) this.transcriberEngine.setPrompt(context)
+    static setContext(context: string, language?: string) {
+        this.context = { prompt: context, language }
+        if (this.transcriberEngine instanceof WhisperTranscriber) this.transcriberEngine.setPrompt(context, language)
     }
 
     private static async createEngine(engine: string, options: SttEngineOptions): Promise<{ transcriber: SttEngine } | { error: string }> {

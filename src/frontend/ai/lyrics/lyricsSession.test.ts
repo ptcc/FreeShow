@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { LyricsSession, type FollowAction, type FollowSettings, type Song, buildLyricsPrompt } from "./lyricsSession"
+import { LyricsSession, type FollowAction, type FollowSettings, type Song, buildLyricsPrompt, detectLyricsLanguage } from "./lyricsSession"
 
 const song: Song = {
     id: "song",
@@ -74,22 +74,30 @@ describe("LyricsSession", () => {
 
 describe("buildLyricsPrompt", () => {
     const slide = (key: string, text: string, isParent = true) => ({ sectionKey: key, isParent, type: "verse" as const, name: key, lines: text.split("/"), disabled: false })
-    const song = {
+    const lyrics = {
         id: "s",
         slides: [slide("v1", "Em Tuas mãos eu descansarei/Meu coração Te entrego"), slide("c", "Sim eu creio em Ti Jesus/Eu pertenço a Ti Jesus"), slide("v2", "Contigo vou aonde precisar"), slide("c", "Sim eu creio em Ti Jesus/Eu pertenço a Ti Jesus")]
     }
 
     it("has each text once, with the current and next slides last", () => {
-        const prompt = buildLyricsPrompt(song, 0)
+        const prompt = buildLyricsPrompt(lyrics, 0)
         expect(prompt.match(/Sim eu creio/g)?.length).toBe(1)
         expect(prompt.endsWith("Sim eu creio em Ti Jesus Eu pertenço a Ti Jesus")).toBe(true)
         expect(prompt.indexOf("Em Tuas mãos")).toBeGreaterThan(prompt.indexOf("Contigo vou"))
     })
 
     it("keeps the end when too long, cut at a word", () => {
-        const prompt = buildLyricsPrompt(song, 2, 40)
+        const prompt = buildLyricsPrompt(lyrics, 2, 40)
         expect(prompt.length).toBeLessThanOrEqual(40)
         expect(prompt.endsWith("Eu pertenço a Ti Jesus")).toBe(true)
         expect(prompt.startsWith(" ")).toBe(false)
+    })
+})
+
+describe("detectLyricsLanguage", () => {
+    it("finds the language of the lyrics", () => {
+        expect(detectLyricsLanguage("Em Tuas mãos eu descansarei, meu coração Te entrego, meu mundo está bem seguro em Tuas mãos")).toBe("pt")
+        expect(detectLyricsLanguage("Here I am to worship, here I am to bow down, here I am to say that you're my God")).toBe("en")
+        expect(detectLyricsLanguage("Aleluia aleluia")).toBe("")
     })
 })
