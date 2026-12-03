@@ -1,4 +1,5 @@
 import type { UtilityProcess } from "electron"
+import fs from "fs"
 import path from "path"
 import type { SttEngineOptions } from "../../../../types/ai/AiSettings"
 import { WhisperSetupManager } from "../../setup/models/whisper"
@@ -77,6 +78,9 @@ export class WhisperTranscriber {
             killQuietly(child)
         }
 
+        if (this.recordFile) fs.closeSync(this.recordFile)
+        this.recordFile = undefined
+
         if (this.fallback) {
             await this.fallback.driver.stop()
             await this.fallback.release()
@@ -86,8 +90,27 @@ export class WhisperTranscriber {
     }
 
     pushAudio(buffer: Uint8Array) {
+        this.record(buffer)
         if (this.child) this.post(this.child, { type: "audio", data: buffer })
         else this.fallback?.driver.pushAudio(buffer)
+    }
+
+    // for testing: FREESHOW_STT_RECORD=<file> saves the audio Whisper hears (16 kHz mono, 16 bit raw PCM)
+    private recordFile: number | null | undefined
+    private record(buffer: Uint8Array) {
+        if (this.recordFile === undefined) {
+            const file = process.env.FREESHOW_STT_RECORD
+            this.recordFile = null
+            if (file) {
+                try {
+                    this.recordFile = fs.openSync(file, "a")
+                    console.info(`[whisper] recording the microphone to ${file}`)
+                } catch (err) {
+                    console.error("[whisper] Could not record the microphone:", err)
+                }
+            }
+        }
+        if (this.recordFile !== null) fs.writeSync(this.recordFile, buffer)
     }
 
     // the lyrics of the song being sung: helps Whisper a lot with singing

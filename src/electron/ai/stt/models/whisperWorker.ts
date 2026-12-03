@@ -61,6 +61,7 @@ export class WhisperDriver implements TranscriptionDriver {
     }
 
     start() {
+        this.options.onLog?.(`context: ${describePrompt(this.prompt, this.promptLanguage)}`)
         return Promise.resolve()
     }
 
@@ -72,6 +73,7 @@ export class WhisperDriver implements TranscriptionDriver {
     }
 
     setPrompt(prompt: string, language?: string) {
+        if (prompt !== this.prompt) this.options.onLog?.(`context: ${describePrompt(prompt, language)}`)
         this.prompt = prompt
         this.promptLanguage = language || ""
     }
@@ -160,6 +162,12 @@ export class WhisperDriver implements TranscriptionDriver {
     private samplesToMs(samples: number) {
         return Math.round((samples / SAMPLE_RATE) * 1000)
     }
+}
+
+// (for the log: is Whisper given the lyrics?)
+function describePrompt(prompt: string, language?: string) {
+    if (!prompt) return "none (no song on the output)"
+    return `${prompt.length} chars, language=${language || "?"}, ends with "${prompt.slice(-60)}"`
 }
 
 function rms(audio: Int16Array) {
