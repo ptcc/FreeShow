@@ -29,21 +29,19 @@ describe("LyricsSession", () => {
         expect(sing(session, 0, "em tuas maos eu descansarei meu coracao te")).toEqual({ type: "play", index: 1, reason: "predicted" })
     })
 
-    it("asks when two sections are equally likely and resolves by listening", () => {
+    it("at the end of a chorus, waits and decides by listening", () => {
         const session = new LyricsSession()
         sing(session, 0, "em tuas maos eu descansarei meu coracao te entrego")
-        sing(session, 1, "sim eu creio em ti jesus eu pertenco a ti jesus")
-        // not sure: waits for the next words instead of guessing
-        expect(sing(session, 2, "contigo vou aonde precisar e se eu sofrer confiarei")).toBe(null)
-        expect(sing(session, 2, "eu te adoro eu te adoro")).toEqual({ type: "play", index: 3, reason: "resolved" })
+        // end of the chorus: it might be sung again, so it waits for the next words
+        expect(sing(session, 1, "sim eu creio em ti jesus eu pertenco a ti jesus")).toBe(null)
+        expect(sing(session, 1, "eu te adoro eu te adoro")).toEqual({ type: "play", index: 3, reason: "resolved" })
     })
 
     it("asks the operator when the next words do not tell", () => {
         const session = new LyricsSession()
         sing(session, 0, "em tuas maos eu descansarei meu coracao te entrego")
         sing(session, 1, "sim eu creio em ti jesus eu pertenco a ti jesus")
-        sing(session, 2, "contigo vou aonde precisar e se eu sofrer confiarei")
-        expect(sing(session, 2, "la la la la la la la la la la")?.type).toBe("ask")
+        expect(sing(session, 1, "la la la la la la la la la la")?.type).toBe("ask")
     })
 
     it("waits at the end of a chorus, which is often sung again", () => {

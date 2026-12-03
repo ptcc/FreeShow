@@ -66,11 +66,15 @@ describe("predictNextSections", () => {
         expect(getAmbiguous(c).length).toBe(1)
     })
 
-    it("after the second verse, the chorus is as likely as the bridge (layout order)", () => {
+    it("after the second verse, follows the layout (bridge), with the chorus as the alternative", () => {
         const c = predictNextSections({ order, currentOccurrence: 2, sung: ["v1", "c", "v2"] })
-        const ambiguous = getAmbiguous(c).map((a) => a.sectionKey)
-        expect(ambiguous).toContain("c")
-        expect(ambiguous).toContain("b")
+        expect(c[0].sectionKey).toBe("b")
+        expect(c[1].sectionKey).toBe("c")
+    })
+
+    it("without a next section in the layout, uses the song structure", () => {
+        const c = predictNextSections({ order, currentOccurrence: 3, sung: ["v1", "c", "v2", "b"] })
+        expect(c[0].sectionKey).toBe("c")
     })
 
     it("trusts a real arrangement", () => {
