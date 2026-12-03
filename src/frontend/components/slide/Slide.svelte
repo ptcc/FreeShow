@@ -3,7 +3,7 @@
     import type { MediaStyle } from "../../../types/Main"
     import type { Item, Media, Show, Slide, SlideData } from "../../../types/Show"
     import { removeTagsAndContent } from "../../show/slides"
-    import { activeEdit, activePage, activeShow, activeTimers, editMode, effects, focusMode, fullColors, groups, isOptimizedMode, media, outputs, overlays, playerVideos, refreshListBoxes, refreshSlideThumbnails, slideDeleteHighlight, slideNotesActive, slidesOptions, slideTimers, special, styles } from "../../stores"
+    import { activeEdit, activePage, activeShow, activeTimers, ai, aiLyricsCandidates, editMode, effects, focusMode, fullColors, groups, isOptimizedMode, media, outputs, overlays, playerVideos, refreshListBoxes, refreshSlideThumbnails, slideDeleteHighlight, slideNotesActive, slidesOptions, slideTimers, special, styles } from "../../stores"
     import { wait } from "../../utils/common"
     import { translateText } from "../../utils/language"
     import { getAccess } from "../../utils/profile"
@@ -271,6 +271,9 @@
 
     $: isDeleteHighlighted = !!$slideDeleteHighlight?.indexes?.includes(index) && (showId === $activeShow?.id || showId === $activeEdit?.showId)
     $: highlightColor = $slideDeleteHighlight?.color || "#ff5454"
+
+    // AI lyrics follow: two or more sections are equally likely to come next
+    $: lyricsOption = $aiLyricsCandidates?.showId === showId && $ai.lyrics?.ambiguity !== "popup" ? $aiLyricsCandidates.indexes.indexOf(index) + 1 : 0
 </script>
 
 <div class="main" class:active class:focused style="{output?.color ? 'outline: 2px solid ' + getOutputColor(output.color) + ';' : ''}width: {viewMode === 'grid' || viewMode === 'simple' || viewMode === 'groups' || noQuickEdit ? 100 / columns : 100}%;">
@@ -284,8 +287,12 @@
         <Actions {slide} {columns} {index} actions={layoutSlide.actions || {}} />
     {/if}
     <!-- content -->
-    <div class="slide context #{isFake ? 'slideFake' : isLocked ? 'default' : $focusMode ? 'slideFocus' : name === null ? 'slideChild' : 'slide'}" class:disabled={layoutSlide.disabled} class:afterEnd={endIndex !== null && index > endIndex} class:isDeleteHighlighted style="{style};{isDeleteHighlighted ? `--highlight-color: ${highlightColor};--highlight-bg: ${fadeColor(highlightColor, 0.35)};` : ''}" role="none" on:click>
+    <div class="slide context #{isFake ? 'slideFake' : isLocked ? 'default' : $focusMode ? 'slideFocus' : name === null ? 'slideChild' : 'slide'}" class:disabled={layoutSlide.disabled} class:afterEnd={endIndex !== null && index > endIndex} class:isDeleteHighlighted class:lyricsOption={lyricsOption > 0} style="{style};{isDeleteHighlighted ? `--highlight-color: ${highlightColor};--highlight-bg: ${fadeColor(highlightColor, 0.35)};` : ''}" role="none" on:click>
         <div class="hover overlay" />
+
+        {#if lyricsOption}
+            <div class="lyricsOption">{lyricsOption}</div>
+        {/if}
 
         {#if isDeleteHighlighted}
             <div class="deleteOverlay">
@@ -522,6 +529,42 @@
         outline-offset: -2px;
         z-index: 3;
     }
+    .slide.lyricsOption {
+        outline: 3px solid var(--secondary) !important;
+        outline-offset: -2px;
+        z-index: 3;
+        animation: lyricsPulse 1.2s ease-in-out infinite alternate;
+    }
+    @keyframes lyricsPulse {
+        from {
+            outline-color: var(--secondary);
+        }
+        to {
+            outline-color: transparent;
+        }
+    }
+    .lyricsOption {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 1.6em;
+        height: 1.6em;
+        border-radius: 50%;
+
+        background-color: var(--secondary);
+        color: var(--secondary-text);
+        font-weight: bold;
+        font-size: 1.4em;
+
+        pointer-events: none;
+        z-index: 5;
+    }
+
     .deleteOverlay {
         display: flex;
         align-items: center;

@@ -1,6 +1,7 @@
 import { get } from "svelte/store"
 import { ai, sttTranscript } from "../../stores"
 import { newToast } from "../../utils/common"
+import { LyricsFollower } from "../lyrics/LyricsFollower"
 import { AiManager } from "../manager/AiManager"
 
 type TranscriptPart = {
@@ -30,6 +31,8 @@ export class Transcript {
         if (!get(ai).enabled) return
 
         const textPart = part.text.trim()
+
+        LyricsFollower.push(part)
 
         sttTranscript.update((t) => {
             if (part.interim) return { ...t, unprocessed: textPart }

@@ -3,6 +3,7 @@
     import Tip from "../../../components/main/Tip.svelte"
     import { activePopup, ai, popupData, sttTempDisabled } from "../../../stores"
     import { translateText } from "../../../utils/language"
+    import AutoLyricsOptions from "./AutoLyricsOptions.svelte"
     import AutoScriptureOptions from "./AutoScriptureOptions.svelte"
     import STTOptions from "./STTOptions.svelte"
 
@@ -31,7 +32,7 @@
 
     <AutoScriptureOptions />
 
-    <!-- TODO: auto lyrics & more -->
+    <AutoLyricsOptions />
 {:else}
     <Tip type="info" value="ai.hint" top={20} />
     <Tip type="warning" value="ai.privacy_details" top={10} />

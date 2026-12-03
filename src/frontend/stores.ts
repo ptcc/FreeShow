@@ -225,6 +225,7 @@ export const aiSttStatus: Writable<{ state: "inactive" | "listening" | "stopped"
 export const aiLlmStatus: Writable<AiFeatureStatus> = writable({ state: "stopped" })
 export const aiSuggestions: Writable<AiSuggestion[]> = writable([])
 export const aiSmartAction: Writable<AiSuggestion | null> = writable(null)
+export const aiLyricsCandidates: Writable<{ showId: string; layoutId: string; indexes: number[]; labels: { index: number; name: string; text: string }[] } | null> = writable(null)
 export const sttTranscript: Writable<{ finalized: string; unprocessed: string }> = writable({ finalized: "", unprocessed: "" })
 export const sttTempDisabled: Writable<boolean> = writable(false)
 

@@ -4,6 +4,7 @@ export interface AiSettings {
     llm?: LlmSettings
 
     scripture?: AiScriptureSettings
+    lyrics?: AiLyricsSettings
 }
 
 interface SttSettings {
@@ -38,4 +39,17 @@ interface LlmSettings {
 export type ConfidenceLevels = "ask" | "highest" | "high" | "medium"
 interface AiScriptureSettings {
     confidence?: ConfidenceLevels
+}
+
+export type LyricsFollowMode = "off" | "next" | "smart"
+export type LyricsAmbiguityMode = "highlight" | "popup"
+export interface AiLyricsSettings {
+    // off: disabled, next: always the next slide in the layout, smart: predict the section (chorus, verse, bridge...)
+    mode?: LyricsFollowMode
+    // how to ask the operator when two or more sections are equally likely
+    ambiguity?: LyricsAmbiguityMode
+    // advance when this many words are left on the slide (default 2)
+    wordsBeforeEnd?: number
+    // when ambiguous, keep listening and pick the section whose first words are sung (default true)
+    resolveByListening?: boolean
 }

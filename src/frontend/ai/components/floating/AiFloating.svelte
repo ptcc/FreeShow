@@ -10,6 +10,7 @@
     import AiRing from "./AiRing.svelte"
     import AiTranscription from "./AiTranscription.svelte"
     import AiVisual from "./AiVisual.svelte"
+    import LyricsChoice from "./LyricsChoice.svelte"
     import SmartAction from "./SmartAction.svelte"
 
     let state: "loading" | "inactive" | "error" | "listening" | "processing" = "loading"
@@ -190,6 +191,7 @@
 
 {#if !isOpen && state !== "inactive"}
     <SmartAction />
+    <LyricsChoice />
 {/if}
 
 <div class="speech-widget {isOpen ? 'is-open' : 'is-closed'}">

@@ -1836,6 +1836,17 @@
         "confidence_ask": "Always ask",
         "confidence_highest": "If confident",
         "confidence_high": "If high confidence",
-        "confidence_medium": "If medium confidence"
+        "confidence_medium": "If medium confidence",
+        "lyrics": "Lyrics",
+        "lyrics_follow": "Follow singing",
+        "lyrics_off": "Off",
+        "lyrics_next": "Next slide",
+        "lyrics_smart": "Most likely section",
+        "lyrics_words_before_end": "Advance when words left",
+        "lyrics_ambiguity": "When uncertain",
+        "lyrics_highlight": "Highlight options",
+        "lyrics_popup": "Show options popup",
+        "lyrics_resolve_listening": "Keep listening to decide",
+        "lyrics_choose": "What comes next?"
     }
 }
