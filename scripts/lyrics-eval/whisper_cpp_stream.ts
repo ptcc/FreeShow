@@ -35,14 +35,25 @@ function songOf(show: any): Song {
 }
 
 async function main() {
+    for (const file of [audioFile, showFile, path.join(whisperDir, "models")]) {
+        if (!fs.existsSync(file)) throw new Error(`Not found: ${file}`)
+    }
+    const pcm = execFileSync("ffmpeg", ["-v", "error", "-i", audioFile, "-ac", "1", "-ar", String(SAMPLE_RATE), "-f", "s16le", "-"], { maxBuffer: 1 << 30 })
     const show = JSON.parse(fs.readFileSync(showFile, "utf8"))[1]
     const prompt = buildLyricsPrompt(songOf(show), 0)
 
     const runtime = fs.readdirSync(path.join(whisperDir, "runtime")).map((d) => path.join(whisperDir, "runtime", d))[0]
     const model = path.join(whisperDir, "models", "ggml-small-q5_1.bin")
     const whisper = await createWhisperCpp(runtime, model, true)
+    // (the GPU context must be released before exiting, or whisper.cpp aborts)
+    try {
+        await replay(whisper, pcm, prompt)
+    } finally {
+        await whisper.release()
+    }
+}
 
-    const pcm = execFileSync("ffmpeg", ["-v", "error", "-i", audioFile, "-ac", "1", "-ar", String(SAMPLE_RATE), "-f", "s16le", "-"], { maxBuffer: 1 << 30 })
+async function replay(whisper: Awaited<ReturnType<typeof createWhisperCpp>>, pcm: Buffer, prompt: string) {
     const totalChunks = Math.floor(pcm.length / 2 / CHUNK)
 
     const events: any[] = []
@@ -74,7 +85,6 @@ async function main() {
         if (i % 100 === 0) process.stdout.write(`\r${Math.round(audioMs / 1000)}s / ${Math.round(totalChunks / 10)}s`)
     }
     await driver.stop()
-    await whisper.release()
 
     const avg = Math.round(computeMs.reduce((a, b) => a + b, 0) / Math.max(1, computeMs.length))
     const result = { input: audioFile, model: "whisper.cpp small q5_1", step: "live", window: 8, prompt: true, durationMs: audioMs, computeMs: { avg, max: Math.max(0, ...computeMs), runs: computeMs.length }, events, fullWords: [] }
