@@ -72,7 +72,7 @@ export interface AlignResult {
  * Only alignments that end within the last `tailSlack` query words count, because we want to
  * know where the singers are *now*, not where they were a few seconds ago.
  */
-export function alignTail(query: string[], target: string[], tailSlack = 3): AlignResult {
+export function alignTail(query: string[], target: string[], tailSlack = 3, agePenalty = 0.3): AlignResult {
     const n = query.length
     const m = target.length
     const empty: AlignResult = { score: 0, endPos: -1, matched: 0 }
@@ -112,7 +112,7 @@ export function alignTail(query: string[], target: string[], tailSlack = 3): Ali
             // only accept an end position on a target word that was actually matched
             if (i > n - tailSlack && sim > 0 && h > best.score) {
                 // small penalty for ending earlier in the query (older)
-                best = { score: h - (n - i) * 0.3, endPos: j - 1, matched }
+                best = { score: h - (n - i) * agePenalty, endPos: j - 1, matched }
             }
         }
 
@@ -138,17 +138,28 @@ export interface NearEndInput {
 
 const MIN_SCORE = 4
 const MIN_HEARD_RATIO = 0.4
+const LAST_LINE_RATIO = 0.6
 
 /** Are the singers on the last line of the slide, close to its end? */
-export function isNearSlideEnd({ recent, target, lastLineStart, heardSince, wordsBeforeEnd }: NearEndInput): boolean {
+export function isNearSlideEnd(input: NearEndInput): boolean {
+    return wordsLeftOnSlide(input) !== null
+}
+
+/** Words left to sing on the slide when the singers are near its end, otherwise null. */
+export function wordsLeftOnSlide({ recent, target, lastLineStart, heardSince, wordsBeforeEnd }: NearEndInput): number | null {
     // the slide must have been "sung through" a bit: protects slides where the last line repeats the first one
-    if (heardSince < Math.max(3, target.length * MIN_HEARD_RATIO)) return false
+    if (heardSince < Math.max(3, target.length * MIN_HEARD_RATIO)) return null
 
     const result = alignTail(recent, target)
-    if (result.score < MIN_SCORE || result.matched < Math.min(3, target.length)) return false
+    if (result.score < MIN_SCORE || result.matched < Math.min(3, target.length)) return null
 
     const remaining = target.length - 1 - result.endPos
-    return result.endPos >= lastLineStart && remaining <= wordsBeforeEnd
+    if (result.endPos < lastLineStart || remaining > wordsBeforeEnd) return null
+
+    // most of the last line must have been heard (not just its last words)
+    const lastLine = target.slice(lastLineStart)
+    const sungOfLastLine = alignTail(recent, lastLine, recent.length, 0).matched
+    return sungOfLastLine >= Math.min(lastLine.length, Math.max(2, Math.ceil((lastLine.length - remaining) * LAST_LINE_RATIO))) ? remaining : null
 }
 
 /** Map a raw group name / global group id to a section type. Handles common English & Portuguese names. */
@@ -223,10 +234,8 @@ export function predictNextSections({ order, currentOccurrence, sung }: PredictI
     const unique = new Map<string, { key: string; type: SectionType; startIndex: number }>()
     order.forEach((o, i) => {
         const existing = unique.get(o.key)
-        if (!existing) return unique.set(o.key, o)
         // prefer the occurrence right after the current position
-        const existingPos = order.indexOf(existing)
-        if (existingPos <= currentOccurrence && i > currentOccurrence) unique.set(o.key, o)
+        if (!existing || (order.indexOf(existing) <= currentOccurrence && i > currentOccurrence)) unique.set(o.key, o)
     })
 
     const sungCount = (key: string) => sung.filter((k) => k === key).length
@@ -268,7 +277,7 @@ export function getAmbiguous(candidates: Candidate[], margin = 0.75, max = 4): C
 export function resolveByListening(heard: string[], candidateStarts: { index: number; words: string[] }[], minScore = 4, lead = 2, minMatched = 3): number | null {
     if (heard.length < minMatched) return null
 
-    const scores = candidateStarts.map((c) => ({ index: c.index, ...alignTail(heard, c.words, heard.length) }))
+    const scores = candidateStarts.map((c) => ({ index: c.index, ...alignTail(heard, c.words, heard.length, 0) }))
     scores.sort((a, b) => b.score - a.score)
 
     const [first, second] = scores

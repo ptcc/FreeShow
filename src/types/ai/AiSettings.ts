@@ -48,7 +48,7 @@ export interface AiLyricsSettings {
     mode?: LyricsFollowMode
     // how to ask the operator when two or more sections are equally likely
     ambiguity?: LyricsAmbiguityMode
-    // advance when this many words are left on the slide (default 2)
+    // advance when this many words are left on the slide (default 1)
     wordsBeforeEnd?: number
     // when ambiguous, keep listening and pick the section whose first words are sung (default true)
     resolveByListening?: boolean

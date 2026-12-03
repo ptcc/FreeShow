@@ -33,7 +33,7 @@
 <MaterialDropdown label="ai.lyrics_follow" options={modeOptions} value={settings.mode || "off"} on:change={(e) => updateValue("mode", e.detail)} />
 
 {#if settings.mode && settings.mode !== "off"}
-    <MaterialNumberInput label="ai.lyrics_words_before_end" value={settings.wordsBeforeEnd ?? 2} defaultValue={2} min={0} max={6} on:change={(e) => updateValue("wordsBeforeEnd", e.detail)} />
+    <MaterialNumberInput label="ai.lyrics_words_before_end" value={settings.wordsBeforeEnd ?? 1} defaultValue={1} min={0} max={6} on:change={(e) => updateValue("wordsBeforeEnd", e.detail)} />
 
     {#if settings.mode === "smart"}
         <MaterialDropdown label="ai.lyrics_ambiguity" options={ambiguityOptions} value={settings.ambiguity || "highlight"} on:change={(e) => updateValue("ambiguity", e.detail)} />

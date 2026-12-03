@@ -1,0 +1,338 @@
+// The decision logic of "follow singing", without any app state: it gets the heard words and the
+// song (as plain data) and says what to do. Used by LyricsFollower in the app, and by the offline
+// evaluation (scripts/lyrics-eval) to replay real recordings through the exact same logic.
+import { alignTail, getAmbiguous, getSectionType, normalizeWords, predictNextSections, resolveByListening, wordsLeftOnSlide, type SectionType } from "./lyricsMatcher"
+
+export interface SongSlide {
+    /** key of the section this slide belongs to (parent slide id) */
+    sectionKey: string
+    /** first slide of a section (not a child slide) */
+    isParent: boolean
+    type: SectionType
+    name: string
+    lines: string[]
+    disabled?: boolean
+}
+
+export interface Song {
+    id: string
+    /** one entry per layout position */
+    slides: SongSlide[]
+}
+
+export interface CurrentSlide {
+    index: number
+    /** first visible line (output styles can limit the amount of lines) */
+    line: number
+    /** max lines shown at once, 0 = all */
+    maxLines: number
+}
+
+export interface FollowSettings {
+    mode: "next" | "smart"
+    wordsBeforeEnd: number
+    resolveByListening: boolean
+}
+
+export type FollowAction = { type: "next_lines" } | { type: "play"; index: number; reason: "next" | "predicted" | "resolved" | "corrected" | "relocated" } | { type: "ask"; indexes: number[] }
+
+const QUERY_WORDS = 16
+const MAX_HEARD = 400
+// after advancing to a new section, listen this many words to confirm (or correct) the choice
+const VERIFY_WORDS = 14
+// while waiting for the next section to start: ask the operator if still unsure after this many words
+const ASK_AFTER_WORDS = 8
+// sections that are often sung again right away: wait for the next words instead of guessing
+const REPEATABLE: SectionType[] = ["chorus", "bridge", "tag", "outro"]
+// relocate: the last words heard must clearly be another slide (and not the one shown)
+const RELOCATE_WORDS = 10
+const RELOCATE_MIN_MATCHED = 5
+const RELOCATE_LEAD = 3
+
+export function getSongSectionType(globalGroup: string | undefined, group: string | null | undefined) {
+    return getSectionType(globalGroup, group)
+}
+
+export function getVisibleLines(lines: string[], line: number, maxLines: number) {
+    const shown = maxLines ? lines.slice(line, line + maxLines) : lines
+    const hasMoreLines = maxLines ? line + maxLines < lines.length : false
+
+    const lineWords = shown.map((l) => normalizeWords(l))
+    const words = lineWords.flat()
+    const lastLineStart = words.length - (lineWords[lineWords.length - 1]?.length || 0)
+
+    return { words, lastLineStart, hasMoreLines }
+}
+
+export class LyricsSession {
+    private heard: string[] = []
+    private heardTotal = 0 // finalized words ever heard (heard is capped)
+    private interim: string[] = []
+
+    private slideKey = ""
+    private startWord = 0
+    private triggered = false
+
+    // waiting for the first words of the next section to decide where to go
+    pending: { fromKey: string; startWord: number; starts: { index: number; words: string[] }[]; options: number[]; asked: boolean; lastWinner: number | null } | null = null
+    private sung: { songId: string; keys: string[] } = { songId: "", keys: [] }
+
+    // a section change we just made, and the alternatives to check it against
+    private verify: { index: number; startWord: number; starts: { index: number; words: string[] }[]; lastWinner: number | null } | null = null
+    private nextVerify: { index: number; alternatives: number[]; startWord: number } | null = null
+    // words of the slide still to be sung when it triggered
+    private wordsLeft = 0
+    private lastRelocate: number | null = null
+
+    push(part: { text: string; interim?: boolean }) {
+        const words = normalizeWords(part.text)
+        if (part.interim) {
+            this.interim = words
+        } else {
+            this.interim = []
+            this.heard = [...this.heard, ...words].slice(-MAX_HEARD)
+            this.heardTotal += words.length
+        }
+    }
+
+    reset() {
+        this.heard = []
+        this.interim = []
+        this.heardTotal = 0
+        this.slideKey = ""
+        this.pending = null
+        this.verify = null
+        this.nextVerify = null
+        this.sung = { songId: "", keys: [] }
+    }
+
+    clearPending() {
+        this.pending = null
+    }
+
+    /** decide what to do with the slide currently shown */
+    step(song: Song, current: CurrentSlide, settings: FollowSettings): FollowAction | null {
+        const slide = song.slides[current.index]
+        if (!slide) return null
+
+        const key = `${song.id}|${current.index}|${current.line}`
+        if (key !== this.slideKey) this.onSlideChange(song, current, key)
+
+        if (this.pending) return this.tryResolvePending(song, current, settings)
+
+        const corrected = this.checkVerify(song, current)
+        if (corrected) return corrected
+
+        const relocated = this.checkRelocate(song, current)
+        if (relocated) return relocated
+
+        if (this.triggered) return null
+
+        const visible = getVisibleLines(slide.lines, current.line, current.maxLines)
+        if (!visible.words.length) return null
+
+        const heardSince = this.wordCount() - this.startWord
+        const left = wordsLeftOnSlide({ recent: this.recentWords(), target: visible.words, lastLineStart: visible.lastLineStart, heardSince, wordsBeforeEnd: settings.wordsBeforeEnd })
+        if (left === null) return null
+        this.wordsLeft = left
+
+        this.triggered = true
+        if (visible.hasMoreLines) return { type: "next_lines" }
+        return this.advance(song, current.index, settings)
+    }
+
+    private onSlideChange(song: Song, current: CurrentSlide, key: string) {
+        // operator (or we) changed slide: anything we were asking about is no longer relevant
+        if (this.pending && this.pending.fromKey !== key) this.pending = null
+
+        if (this.sung.songId !== song.id) this.sung = { songId: song.id, keys: [] }
+        const sectionKey = song.slides[current.index]?.sectionKey
+        if (sectionKey && this.sung.keys[this.sung.keys.length - 1] !== sectionKey) this.sung.keys.push(sectionKey)
+
+        this.slideKey = key
+        this.startWord = this.wordCount()
+        this.triggered = false
+
+        // we just moved to this slide at a section change: verify it with the next words heard
+        const next = this.nextVerify
+        this.nextVerify = null
+        this.verify = null
+        if (next?.index === current.index) {
+            const indexes = [next.index, ...next.alternatives.filter((i) => i !== next.index)]
+            this.verify = { index: next.index, startWord: next.startWord, starts: uniqueStarts(song, indexes), lastWinner: null }
+        }
+    }
+
+    private checkVerify(song: Song, current: CurrentSlide): FollowAction | null {
+        const verify = this.verify
+        if (!verify || current.index !== verify.index) return null
+
+        const heard = this.recentWords(verify.startWord)
+        if (heard.length > VERIFY_WORDS) {
+            this.verify = null
+            return null
+        }
+
+        // the same result twice in a row: a single (interim) result can be a hallucination
+        // (an inconclusive result in between, e.g. a final with fewer words, does not reset it)
+        const winner = resolveByListening(heard.slice(-QUERY_WORDS), verify.starts)
+        if (winner === null) return null
+        const confirmed = winner === verify.lastWinner
+        verify.lastWinner = winner
+        if (!confirmed) return null
+
+        this.verify = null
+        if (sameText(song, winner, current.index)) return null
+        return { type: "play", index: winner, reason: "corrected" }
+    }
+
+    // the singers are clearly somewhere else in the song (missed change, unexpected order, ...)
+    private checkRelocate(song: Song, current: CurrentSlide): FollowAction | null {
+        if (this.wordCount() - this.startWord < RELOCATE_WORDS) return null
+
+        const recent = this.recentWords().slice(-RELOCATE_WORDS)
+        const shown = getVisibleLines(song.slides[current.index].lines, current.line, current.maxLines).words
+        if (alignTail(recent, shown, recent.length, 0).matched >= 2) {
+            this.lastRelocate = null
+            return null
+        }
+
+        const scored: { index: number; score: number; matched: number }[] = []
+        song.slides.forEach((slide, index) => {
+            if (slide.disabled || scored.some((x) => sameText(song, x.index, index))) return
+            scored.push({ index, ...alignTail(recent, getVisibleLines(slide.lines, 0, 0).words, recent.length, 0) })
+        })
+        scored.sort((a, b) => b.score - a.score)
+
+        const [best, second] = scored
+        const clear = best && best.matched >= RELOCATE_MIN_MATCHED && best.score - (second?.score || 0) >= RELOCATE_LEAD && !sameText(song, best.index, current.index)
+        const target = clear ? nearestWithText(song, best.index, current.index) : null
+        const confirmed = target !== null && target === this.lastRelocate
+        this.lastRelocate = target
+        if (!confirmed) return null
+
+        this.lastRelocate = null
+        this.pending = null
+        return { type: "play", index: target, reason: "relocated" }
+    }
+
+    private wordCount() {
+        return this.heardTotal + this.interim.length
+    }
+
+    private recentWords(since?: number) {
+        const all = [...this.heard, ...this.interim]
+        if (since === undefined) return all.slice(-QUERY_WORDS)
+        const count = Math.min(Math.max(0, this.wordCount() - since), all.length)
+        // (slice(-0) would return everything)
+        return count ? all.slice(-count) : []
+    }
+
+    private advance(song: Song, index: number, settings: FollowSettings): FollowAction | null {
+        const nextIndex = getNextPlayable(song, index)
+
+        // still inside the same section (child slide): just go to the next slide
+        const next = nextIndex === null ? null : song.slides[nextIndex]
+        const sameSection = next && !next.isParent && next.sectionKey === song.slides[index].sectionKey
+        if (sameSection) return { type: "play", index: nextIndex!, reason: "next" }
+
+        const order = getSectionOrder(song)
+        const currentOccurrence = order.findIndex((o, i) => o.startIndex <= index && (order[i + 1]?.startIndex ?? Infinity) > index)
+        // singing the same section again (very common for a chorus)
+        const repeatIndex = order[currentOccurrence]?.startIndex ?? index
+
+        let best: number | null = nextIndex
+        let options: number[] = nextIndex === null ? [] : [nextIndex]
+        let likely: number[] = [...options, repeatIndex]
+
+        if (settings.mode === "smart") {
+            const candidates = predictNextSections({ order, currentOccurrence, sung: this.sung.keys })
+            best = candidates[0]?.index ?? null
+            options = getAmbiguous(candidates).map((c) => c.index)
+            likely = [...candidates.slice(0, 3).map((c) => c.index), repeatIndex]
+        }
+        options = options.filter((i) => !sameText(song, i, index))
+
+        // a section split over two slides (e.g. "Chorus" followed by another "Chorus" with other text) is sung through
+        const continues = next !== null && next.type === song.slides[index].type && next.type !== "other" && !sameText(song, nextIndex!, index)
+        if (continues && settings.mode === "smart") best = nextIndex
+        const repeatable = REPEATABLE.includes(song.slides[index].type) && !continues
+        const sure = (options.length <= 1 || continues) && !repeatable
+        if (best !== null && (sure || (!settings.resolveByListening && options.length <= 1))) {
+            if (sameText(song, best, index)) return null
+            this.nextVerify = { index: best, alternatives: likely, startWord: this.wordCount() + this.wordsLeft }
+            return { type: "play", index: best, reason: settings.mode === "smart" ? "predicted" : "next" }
+        }
+
+        // not sure (or the section might be sung again): decide with the first words of what comes next
+        this.pending = { fromKey: this.slideKey, startWord: this.wordCount() + this.wordsLeft, starts: uniqueStarts(song, [...likely, ...options]), options, asked: false, lastWinner: null }
+        if (settings.resolveByListening || options.length < 2) return null
+
+        this.pending.asked = true
+        return { type: "ask", indexes: options }
+    }
+
+    private tryResolvePending(song: Song, current: CurrentSlide, settings: FollowSettings): FollowAction | null {
+        const pending = this.pending
+        if (!pending || !settings.resolveByListening) return null
+
+        const heard = this.recentWords(pending.startWord).slice(-QUERY_WORDS)
+        const result = resolveByListening(heard, pending.starts)
+        // the same result twice in a row: a single (interim) result can be a hallucination
+        // (an inconclusive result in between, e.g. a final with fewer words, does not reset it)
+        const winner = result !== null && result === pending.lastWinner ? result : null
+        if (result !== null) pending.lastWinner = result
+
+        if (winner === null) {
+            // still unsure after a while: let the operator choose
+            if (pending.asked || heard.length < ASK_AFTER_WORDS || !pending.options.length) return null
+            pending.asked = true
+            return { type: "ask", indexes: pending.options }
+        }
+
+        this.pending = null
+        if (sameText(song, winner, current.index)) {
+            // the same slide is sung again: stay, and follow it from the start
+            this.startWord = this.wordCount() - heard.length
+            this.triggered = false
+            return null
+        }
+        return { type: "play", index: winner, reason: "resolved" }
+    }
+}
+
+// first words of each candidate (layout positions with the same text are only checked once)
+function uniqueStarts(song: Song, indexes: number[]) {
+    const starts: { index: number; words: string[] }[] = []
+    indexes.forEach((index) => {
+        if (!song.slides[index] || starts.some((s) => sameText(song, s.index, index))) return
+        starts.push({ index, words: getVisibleLines(song.slides[index].lines, 0, 0).words.slice(0, 12) })
+    })
+    return starts
+}
+
+// the layout position with this text closest after the current one (or else the first)
+function nearestWithText(song: Song, index: number, current: number) {
+    const all = song.slides.map((_, i) => i).filter((i) => !song.slides[i].disabled && sameText(song, i, index))
+    return all.find((i) => i > current) ?? all[0]
+}
+
+function sameText(song: Song, a: number, b: number) {
+    return a === b || song.slides[a]?.lines.join("\n") === song.slides[b]?.lines.join("\n")
+}
+
+export function getNextPlayable(song: Song, index: number): number | null {
+    for (let i = index + 1; i < song.slides.length; i++) {
+        if (!song.slides[i]?.disabled) return i
+    }
+    return null // end of song: don't jump to the next project item
+}
+
+export function getSectionOrder(song: Song) {
+    const order: { key: string; type: SectionType; startIndex: number }[] = []
+    song.slides.forEach((slide, i) => {
+        if (!slide.isParent || slide.disabled) return
+        order.push({ key: slide.sectionKey, type: slide.type, startIndex: i })
+    })
+    return order
+}
