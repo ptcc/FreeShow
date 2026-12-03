@@ -37,6 +37,17 @@ describe("LyricsSession", () => {
         expect(sing(session, 1, "eu te adoro eu te adoro")).toEqual({ type: "play", index: 3, reason: "resolved" })
     })
 
+    it("jumps to another slide only on its own words, not on common ones", () => {
+        const relocated = (text: string) => {
+            const session = new LyricsSession()
+            sing(session, 2, "contigo vou aonde")
+            return sing(session, 2, text)
+        }
+        // "eu te ... eu te" is in many slides: stay
+        expect(relocated("eu te eu te eu te sim eu te eu te eu te")).toBe(null)
+        expect(relocated("ola sim eu creio em ti jesus eu pertenco a ti jesus")).toEqual({ type: "play", index: 1, reason: "relocated" })
+    })
+
     it("asks the operator when the next words do not tell", () => {
         const session = new LyricsSession()
         sing(session, 0, "em tuas maos eu descansarei meu coracao te entrego")

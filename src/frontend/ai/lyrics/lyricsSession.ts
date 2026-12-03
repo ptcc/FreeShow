@@ -1,7 +1,7 @@
 // The decision logic of "follow singing", without any app state: it gets the heard words and the
 // song (as plain data) and says what to do. Used by LyricsFollower in the app, and by the offline
 // evaluation (scripts/lyrics-eval) to replay real recordings through the exact same logic.
-import { alignTail, type ListeningCandidate, getAmbiguous, getSectionType, normalizeWords, predictNextSections, rankByListening, resolveByListening, wordsLeftOnSlide, type SectionType } from "./lyricsMatcher"
+import { alignTail, type ListeningCandidate, getAmbiguous, getSectionType, normalizeWords, predictNextSections, rankByListening, resolveByListening, wordSimilarity, wordsLeftOnSlide, type SectionType } from "./lyricsMatcher"
 
 export interface SongSlide {
     /** key of the section this slide belongs to (parent slide id) */
@@ -49,6 +49,8 @@ const REPEATABLE: SectionType[] = ["chorus", "bridge", "tag", "outro"]
 const RELOCATE_WORDS = 10
 const RELOCATE_MIN_MATCHED = 5
 const RELOCATE_LEAD = 3
+// ...with a few longer words of it ("eu", "te", "meu" are everywhere, and Whisper can make up a line of the lyrics)
+const RELOCATE_MIN_DISTINCTIVE = 3
 // score bonus for the start of the song, after its last slide
 const END_PRIOR = 2
 
@@ -213,7 +215,7 @@ export class LyricsSession {
         const [best, second] = scored
         // clearly better than the other slides, and than what is shown (common words like "eu" match anywhere)
         const runnerUp = Math.max(second?.score || 0, here.score)
-        const clear = best && best.matched >= RELOCATE_MIN_MATCHED && best.score - runnerUp >= RELOCATE_LEAD && !sameText(song, best.index, current.index)
+        const clear = best && best.matched >= RELOCATE_MIN_MATCHED && best.score - runnerUp >= RELOCATE_LEAD && !sameText(song, best.index, current.index) && distinctiveMatches(recent, getVisibleLines(song.slides[best.index].lines, 0, 0).words) >= RELOCATE_MIN_DISTINCTIVE
         const target = clear ? nearestWithText(song, best.index, current.index) : null
         const confirmed = target !== null && target === this.lastRelocate
         this.lastRelocate = target
@@ -323,6 +325,11 @@ export class LyricsSession {
         }
         return { type: "play", index: winner, reason: "resolved" }
     }
+}
+
+// heard words of 4+ letters that are in the slide
+function distinctiveMatches(heard: string[], slideWords: string[]) {
+    return new Set(heard.filter((w) => w.length >= 4 && slideWords.some((t) => wordSimilarity(w, t) >= 0.8))).size
 }
 
 // first words of each candidate (layout positions with the same text are only checked once)
