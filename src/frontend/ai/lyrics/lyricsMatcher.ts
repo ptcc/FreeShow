@@ -78,9 +78,11 @@ export function alignTail(query: string[], target: string[], tailSlack = 3, ageP
     const empty: AlignResult = { score: 0, endPos: -1, matched: 0 }
     if (!n || !m) return empty
 
-    // H = score matrix, M = matched words count along the best path
+    // H = score matrix, M = matched words count along the best path (rows i - 1 and i - 2)
     let prevH = new Array(m + 1).fill(0)
     let prevM = new Array(m + 1).fill(0)
+    let prev2H = new Array(m + 1).fill(0)
+    let prev2M = new Array(m + 1).fill(0)
     let best = empty
 
     for (let i = 1; i <= n; i++) {
@@ -89,33 +91,41 @@ export function alignTail(query: string[], target: string[], tailSlack = 3, ageP
 
         for (let j = 1; j <= m; j++) {
             const sim = wordSimilarity(query[i - 1], target[j - 1])
-            const diag = prevH[j - 1] + (sim > 0 ? 2 * sim : MISMATCH)
-            const up = prevH[j] - GAP // extra word heard (ASR noise)
-            const left = H[j - 1] - GAP // lyric word missed
-
             let h = 0
             let matched = 0
-            if (diag >= up && diag >= left && diag > 0) {
-                h = diag
-                matched = prevM[j - 1] + (sim > 0 ? 1 : 0)
-            } else if (up >= left && up > 0) {
-                h = up
-                matched = prevM[j]
-            } else if (left > 0) {
-                h = left
-                matched = M[j - 1]
+            let moveSim = 0
+            const take = (score: number, count: number, wordSim: number) => {
+                if (score <= 0 || score <= h) return
+                h = score
+                matched = count
+                moveSim = wordSim
             }
+
+            take(prevH[j - 1] + (sim > 0 ? 2 * sim : MISMATCH), prevM[j - 1] + (sim > 0 ? 1 : 0), sim)
+            // a word split in two by the ASR ("tu as" for "tuas"), or two words heard as one ("entregoa")
+            if (i > 1) {
+                const split = wordSimilarity(query[i - 2] + query[i - 1], target[j - 1])
+                if (split > sim) take(prev2H[j - 1] + 2 * split, prev2M[j - 1] + 1, split)
+            }
+            if (j > 1) {
+                const joined = wordSimilarity(query[i - 1], target[j - 2] + target[j - 1])
+                if (joined > sim) take(prevH[j - 2] + 2 * joined, prevM[j - 2] + 1, joined)
+            }
+            take(prevH[j] - GAP, prevM[j], 0) // extra word heard (ASR noise)
+            take(H[j - 1] - GAP, M[j - 1], 0) // lyric word missed
 
             H[j] = h
             M[j] = matched
 
             // only accept an end position on a target word that was actually matched
-            if (i > n - tailSlack && sim > 0 && h > best.score) {
+            if (i > n - tailSlack && moveSim > 0 && h > best.score) {
                 // small penalty for ending earlier in the query (older)
                 best = { score: h - (n - i) * agePenalty, endPos: j - 1, matched }
             }
         }
 
+        prev2H = prevH
+        prev2M = prevM
         prevH = H
         prevM = M
     }
@@ -139,6 +149,7 @@ export interface NearEndInput {
 const MIN_SCORE = 4
 const MIN_HEARD_RATIO = 0.4
 const LAST_LINE_RATIO = 0.6
+const LAST_LINE_RATIO_UNIQUE = 0.4
 
 /** Are the singers on the last line of the slide, close to its end? */
 export function isNearSlideEnd(input: NearEndInput): boolean {
@@ -158,8 +169,11 @@ export function wordsLeftOnSlide({ recent, target, lastLineStart, heardSince, wo
 
     // most of the last line must have been heard (not just its last words)
     const lastLine = target.slice(lastLineStart)
+    // (more of it when the same words are also earlier on the slide)
+    const repeats = lastLineStart > 0 && alignTail(lastLine, target.slice(0, lastLineStart), lastLine.length, 0).matched >= lastLine.length / 2
+    const ratio = repeats ? LAST_LINE_RATIO : LAST_LINE_RATIO_UNIQUE
     const sungOfLastLine = alignTail(recent, lastLine, recent.length, 0).matched
-    return sungOfLastLine >= Math.min(lastLine.length, Math.max(2, Math.ceil((lastLine.length - remaining) * LAST_LINE_RATIO))) ? remaining : null
+    return sungOfLastLine >= Math.min(lastLine.length, Math.max(2, Math.ceil((lastLine.length - remaining) * ratio))) ? remaining : null
 }
 
 /** Map a raw group name / global group id to a section type. Handles common English & Portuguese names. */

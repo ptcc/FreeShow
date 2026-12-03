@@ -27,6 +27,12 @@ describe("alignTail", () => {
         expect(slide[r.endPos]).toBe("deus")
     })
 
+    it("matches words split or joined by the recognition", () => {
+        const verse = words("A minha vida entrego em Tuas mãos")
+        expect(verse[alignTail(words("a vida entrego em tu as maos"), verse).endPos]).toBe("maos")
+        expect(alignTail(words("a minha vida entregoem tuas"), verse).matched).toBeGreaterThanOrEqual(5)
+    })
+
     it("tolerates wrong and missing words", () => {
         const heard = words("ola bom dia grand o senor muito digno de lovor na cidad do noso deus seu santo")
         const r = alignTail(heard, slide)
@@ -134,6 +140,13 @@ describe("isNearSlideEnd", () => {
     it("does not trigger on the repeated first line", () => {
         const at = firstTrigger(target, words("e o seu amor"))
         expect(at).toBeGreaterThan(lines[0].length + lines[1].length + lines[2].length)
+    })
+
+    it("needs less of a last line that is not repeated on the slide", () => {
+        const verse = ["O Teu querer vem fazer em mim", "Meu coração pertence a Ti", "A minha vida entrego em Tuas mãos"].map(words)
+        const all = verse.flat()
+        const recent = words("meu coracao por que iso a ti que me diga entre a tu as maos")
+        expect(isNearSlideEnd({ recent, target: all, lastLineStart: all.length - verse[2].length, heardSince: 30, wordsBeforeEnd: 1 })).toBe(true)
     })
 
     it("triggers close to the end of the last line", () => {
