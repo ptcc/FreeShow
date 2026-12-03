@@ -78,3 +78,19 @@ Findings on 5 recordings (mode `next`, grace 4 s / 8 s), compared to Whisper sma
   for the text matcher throws away most of its information.
 - A better use would be acoustic decisions in the session itself (score "last line of the current slide"
   and "first line of each candidate" directly against the audio) - not done.
+
+### Same experiment with a model trained on singing
+
+`singing_model.py` re-implements the acoustic model of
+[LyricsAlignment-Multilingual](https://github.com/jhuang448/LyricsAlignment-Multilingual) (Huang & Benetos,
+ISMIR 2025, MIT; trained on singing, IPA phonemes) and loads only its weights. `align_stream_singing.py`
+uses it with lyrics phonemized by espeak-ng (`apt install espeak-ng`, `pip install phonemizer torchaudio`):
+
+```bash
+HUANG_CHECKPOINT=path/to/checkpoint_Baseline LYRICS_LANG=pt-br ./venv/bin/python scripts/lyrics-eval/align_stream_singing.py song.mp4 song.show out.json 1 6 3 8
+```
+
+- Very light: 267 s of audio in 2.8 s on CPU (~1% of real time), ~50 ms per window.
+- On these 5 live recordings it finds almost nothing (0-2 correct changes per song): it was trained and
+  evaluated on source-separated vocals, and mostly on other languages. Would need vocal separation first
+  (Demucs: heavy, hard in real time on CPU) or fine-tuning on mixed live worship recordings.
