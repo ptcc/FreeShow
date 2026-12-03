@@ -195,7 +195,8 @@ export class LyricsSession {
 
         const recent = this.recentWords().slice(-RELOCATE_WORDS)
         const shown = getVisibleLines(song.slides[current.index].lines, current.line, current.maxLines).words
-        if (alignTail(recent, shown, recent.length, 0).matched >= 2) {
+        const here = alignTail(recent, shown, recent.length, 0)
+        if (here.matched >= RELOCATE_MIN_MATCHED) {
             this.lastRelocate = null
             return null
         }
@@ -208,7 +209,9 @@ export class LyricsSession {
         scored.sort((a, b) => b.score - a.score)
 
         const [best, second] = scored
-        const clear = best && best.matched >= RELOCATE_MIN_MATCHED && best.score - (second?.score || 0) >= RELOCATE_LEAD && !sameText(song, best.index, current.index)
+        // clearly better than the other slides, and than what is shown (common words like "eu" match anywhere)
+        const runnerUp = Math.max(second?.score || 0, here.score)
+        const clear = best && best.matched >= RELOCATE_MIN_MATCHED && best.score - runnerUp >= RELOCATE_LEAD && !sameText(song, best.index, current.index)
         const target = clear ? nearestWithText(song, best.index, current.index) : null
         const confirmed = target !== null && target === this.lastRelocate
         this.lastRelocate = target
@@ -274,7 +277,7 @@ export class LyricsSession {
         }
 
         // not sure (or the section might be sung again): decide with the first words of what comes next
-        this.pending = { fromKey: this.slideKey, startWord: this.wordCount() + this.wordsLeft, starts: uniqueStarts(song, [...likely, ...options]), options, asked: false, lastWinner: null }
+        this.pending = { fromKey: this.slideKey, startWord: this.wordCount() + this.wordsLeft, starts: uniqueStarts(song, [...likely, ...options, ...order.map((o) => o.startIndex)]), options, asked: false, lastWinner: null }
         if (settings.resolveByListening || options.length < 2) return null
 
         this.pending.asked = true
