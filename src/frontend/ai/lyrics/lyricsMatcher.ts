@@ -227,7 +227,7 @@ export function predictNextSections({ order, currentOccurrence, sung }: PredictI
 
     const keys = order.map((o) => o.key)
     const hasArrangement = new Set(keys).size < keys.length
-    const layoutWeight = hasArrangement ? 4 : 1.5
+    const layoutWeight = hasArrangement ? 4 : 3
     const layoutNext = order[currentOccurrence + 1]
 
     // one candidate per unique section: the next occurrence after current, or else the first one
