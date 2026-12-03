@@ -7,7 +7,7 @@ import type { DriverCallbacks, TranscriberSegment, TranscriptionDriver } from ".
 // it is given the song's lyrics as context (the "prompt").
 
 export type WhisperWorkerRequest = { type: "start"; language?: string; defaultLanguage?: string; modelPath: string; runtimePath: string; useGpu?: boolean; prompt?: string; promptLanguage?: string } | { type: "audio"; data: Uint8Array } | { type: "context"; prompt: string; language?: string } | { type: "stop" }
-export type WhisperWorkerResponse = { type: "ready" } | { type: "segment"; segment: TranscriberSegment } | { type: "interim"; text: string } | { type: "error"; message: string } | { type: "stopped" } | { type: "alive" }
+export type WhisperWorkerResponse = { type: "log"; message: string } | { type: "ready" } | { type: "segment"; segment: TranscriberSegment } | { type: "interim"; text: string } | { type: "error"; message: string } | { type: "stopped" } | { type: "alive" }
 
 export interface WhisperWord {
     text: string
@@ -37,7 +37,7 @@ const isNoise = (word: string) => /(.)\1{4,}/iu.test(word.normalize("NFD").repla
 
 // language: set by the user; promptLanguage: of the song lyrics; defaultLanguage: of the app.
 // Whisper must be told: guessing it on a few seconds of singing gives other languages.
-type WhisperDriverOptions = DriverCallbacks & { language?: string; defaultLanguage?: string; prompt?: string; promptLanguage?: string; transcribe: WhisperTranscribe }
+type WhisperDriverOptions = DriverCallbacks & { language?: string; defaultLanguage?: string; prompt?: string; promptLanguage?: string; transcribe: WhisperTranscribe; onLog?: (message: string) => void }
 
 export class WhisperDriver implements TranscriptionDriver {
     private options: WhisperDriverOptions
@@ -105,7 +105,9 @@ export class WhisperDriver implements TranscriptionDriver {
         const startMs = endMs - this.samplesToMs(audio.length)
 
         let words: WhisperWord[] = []
-        if (rms(audio) >= SILENCE_RMS) {
+        const level = rms(audio)
+        const started = Date.now()
+        if (level >= SILENCE_RMS) {
             try {
                 words = await this.options.transcribe(audio, { language: this.language || undefined, prompt: this.prompt || undefined })
             } catch (err) {
@@ -113,6 +115,10 @@ export class WhisperDriver implements TranscriptionDriver {
                 return
             }
         }
+
+        // what was heard, with how long before the end of the audio each word ended (in seconds)
+        const heard = words.map((w) => `${w.text}(${((w.endMs - (endMs - startMs)) / 1000).toFixed(1)})`).join(" ")
+        this.options.onLog?.(`${(endMs / 1000).toFixed(1)}s ${Date.now() - started}ms lang=${this.language || "auto"} level=${level.toFixed(3)} ${level < SILENCE_RMS ? "(silence)" : heard || "(nothing)"}`)
 
         words = words.filter((w) => !isNoise(w.text))
         if (isHallucination(words.map((w) => w.text).join(" "))) words = []
@@ -217,7 +223,8 @@ if (parentPort) {
                     transcribe: whisper.transcribe,
                     onSegment: (segment) => post({ type: "segment", segment }),
                     onInterim: (text) => post({ type: "interim", text }),
-                    onError: (message) => post({ type: "error", message })
+                    onError: (message) => post({ type: "error", message }),
+                    onLog: (message) => post({ type: "log", message })
                 })
                 await driver.start()
                 post({ type: "ready" })

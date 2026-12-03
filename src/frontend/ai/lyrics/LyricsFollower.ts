@@ -89,8 +89,19 @@ export class LyricsFollower {
         const action = this.session.step(song, { index: out.index, line: out.line || 0, maxLines: getFewestOutputLines() }, { mode: settings.mode === "smart" ? "smart" : "next", wordsBeforeEnd: settings.wordsBeforeEnd ?? 1, resolveByListening: settings.resolveByListening !== false })
 
         if (hadPending && !this.session.pending) this.clearPending()
+        this.log(song, out.index, action)
         if (action?.type === "ask") this.pendingFrom = this.getOutKey(out)
         if (action) this.run(action, song, out.id, layoutId, refs)
+    }
+
+    // in the terminal of the app (to understand what happened live)
+    private static lastLog = ""
+    private static log(song: Song, index: number, action: FollowAction | null) {
+        const what = action ? (action.type === "play" ? `-> slide ${action.index + 1} (${action.reason})` : action.type === "ask" ? `-> ask [${action.indexes.map((i) => i + 1).join(",")}]` : "-> next lines") : ""
+        const line = `[lyrics] slide ${index + 1}/${song.slides.length} ${song.slides[index]?.name || ""} | ${this.session.describe()} ${what}`
+        if (line === this.lastLog) return
+        this.lastLog = line
+        sendMain(Main.LOG, line)
     }
 
     private static run(action: FollowAction, song: Song, showId: string, layoutId: string, refs: LayoutRef[]) {

@@ -55,7 +55,7 @@ export class WhisperTranscriber {
         // no utility process (should not happen in Electron): run here
         const request = this.startRequest as Extract<WhisperWorkerRequest, { type: "start" }>
         const whisper = await createWhisperCpp(request.runtimePath, request.modelPath, true)
-        const driver = new WhisperDriver({ language: request.language, defaultLanguage: request.defaultLanguage, prompt: this.prompt, promptLanguage: this.promptLanguage, transcribe: whisper.transcribe, onSegment: this.onSegment, onInterim: this.onInterim, onError: this.onError })
+        const driver = new WhisperDriver({ language: request.language, defaultLanguage: request.defaultLanguage, prompt: this.prompt, promptLanguage: this.promptLanguage, transcribe: whisper.transcribe, onSegment: this.onSegment, onInterim: this.onInterim, onError: this.onError, onLog: (m) => console.info(`[whisper] ${m}`) })
         this.fallback = { driver, release: whisper.release }
         return true
     }
@@ -145,7 +145,8 @@ export class WhisperTranscriber {
     private handleWorkerMessage(message: WhisperWorkerResponse) {
         if (!message || typeof message !== "object") return
 
-        if (message.type === "segment") this.onSegment(message.segment)
+        if (message.type === "log") console.info(`[whisper] ${message.message}`)
+        else if (message.type === "segment") this.onSegment(message.segment)
         else if (message.type === "interim") this.onInterim?.(message.text)
         else if (message.type === "ready") this.readyResolve?.(true)
         else if (message.type === "stopped") this.stoppedResolve?.()

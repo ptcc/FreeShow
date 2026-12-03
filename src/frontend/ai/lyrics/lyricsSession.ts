@@ -226,6 +226,12 @@ export class LyricsSession {
         return this.heardTotal + this.interim.length
     }
 
+    /** for the log: what the session is doing */
+    describe() {
+        const state = this.pending ? `listening for [${this.pending.starts.map((s) => s.index + 1).join(",")}]` : this.verify ? `checking slide ${this.verify.index + 1}` : this.triggered ? "waiting for the next slide" : "following"
+        return `heard: "${this.recentWords().join(" ")}" | ${state}`
+    }
+
     private recentWords(since?: number) {
         const all = [...this.heard, ...this.interim]
         if (since === undefined) return all.slice(-QUERY_WORDS)
