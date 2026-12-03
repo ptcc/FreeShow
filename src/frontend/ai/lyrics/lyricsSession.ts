@@ -355,3 +355,34 @@ export function getSectionOrder(song: Song) {
     })
     return order
 }
+
+// Song lyrics as context for the speech recognition (Whisper "prompt"): it helps a lot with singing.
+// Whisper keeps only the end of a long prompt, so the slides about to be sung go last.
+export const PROMPT_MAX_CHARS = 800
+export function buildLyricsPrompt(song: Song, index: number, maxChars = PROMPT_MAX_CHARS) {
+    const clean = (lines: string[]) =>
+        lines
+            .map((l) => l.replace(/<[^>]*>/g, "").trim())
+            .filter(Boolean)
+            .join(" ")
+    const next = getNextPlayable(song, index)
+    const last = [index, next].filter((i): i is number => i !== null && !!song.slides[i])
+
+    const texts: string[] = []
+    const add = (i: number) => {
+        const text = clean(song.slides[i].lines)
+        if (!text) return
+        const existing = texts.indexOf(text)
+        if (existing >= 0) texts.splice(existing, 1)
+        texts.push(text)
+    }
+    song.slides.forEach((slide, i) => !slide.disabled && !last.includes(i) && add(i))
+    last.forEach(add)
+
+    let prompt = texts.join(" ")
+    if (prompt.length > maxChars) {
+        prompt = prompt.slice(prompt.length - maxChars)
+        prompt = prompt.slice(prompt.indexOf(" ") + 1)
+    }
+    return prompt
+}

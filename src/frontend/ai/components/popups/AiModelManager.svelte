@@ -32,8 +32,8 @@
     }
 
     const sttEngines = [
-        { value: "nemotron", label: "Nemotron", data: "Transcribes as you speak, so references are picked up almost immediately. Supports around 40 languages." }
-        // other models in the future?
+        { value: "nemotron", label: "Nemotron", data: "Transcribes as you speak, so references are picked up almost immediately. Supports around 40 languages." },
+        { value: "whisper", label: "Whisper", data: "Understands singing with a band: use it to follow song lyrics. A few seconds behind, and needs a fast computer." }
     ]
     $: selectedSttEngine = sttOptions.engine || resolveSttEngine()
 
@@ -63,6 +63,10 @@
 
     {#if selectedSttEngine === "nemotron"}
         <NemotronOptions />
+    {:else if selectedSttEngine === "whisper"}
+        {#key selectedSttEngine}
+            <NemotronOptions engine="whisper" />
+        {/key}
     {/if}
 {/if}
 

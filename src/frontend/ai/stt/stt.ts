@@ -31,6 +31,9 @@ export class SpeechToText {
         }
         if (!captured.ok) return captured
 
+        // song lyrics as context for the engine (sent before it starts)
+        LyricsFollower.start()
+
         const started = await this.restartEngine(operationId)
         if (operationId !== this.sessionToken) {
             this.stopCapture()

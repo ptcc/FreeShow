@@ -3,9 +3,10 @@ import { ToMain } from "../../../types/IPC/ToMain"
 import { sendToMain } from "../../IPC/main"
 import { LocalModelManager } from "../setup/LocalModelManager"
 import { NemotronTranscriber } from "./models/NemotronTranscriber"
+import { WhisperTranscriber } from "./models/WhisperTranscriber"
 import type { TranscriberSegment } from "./sttHelper"
 
-type SttEngine = NemotronTranscriber
+type SttEngine = NemotronTranscriber | WhisperTranscriber
 type SegmentListener = (segment: TranscriberSegment) => void
 
 const sanitizeError = (msg: string) => msg.replace(/\s+/g, " ").trim().slice(0, 200)
@@ -14,6 +15,8 @@ export class SpeechToText {
     static transcriberEngine: SttEngine | null = null
     static sessionToken = 0
     private static segmentListeners = new Set<SegmentListener>()
+    // what is being sung or said (song lyrics): engines that can use it transcribe better with it
+    private static context = ""
 
     static async listen(engine: string, options: SttEngineOptions): Promise<{ started: boolean; error?: string }> {
         await this.stopInternal(false)
@@ -67,11 +70,22 @@ export class SpeechToText {
         this.transcriberEngine?.pushAudio(buffer)
     }
 
+    static setContext(context: string) {
+        this.context = context
+        if (this.transcriberEngine instanceof WhisperTranscriber) this.transcriberEngine.setPrompt(context)
+    }
+
     private static async createEngine(engine: string, options: SttEngineOptions): Promise<{ transcriber: SttEngine } | { error: string }> {
         if (engine === "nemotron") {
             const status = await LocalModelManager.getStatus("nemotron")
             if (!status.ready) return { error: status.error || "Nemotron could not be initialized" }
             return { transcriber: new NemotronTranscriber({ ...options }, this.onSegment, this.onError, this.onInterim) }
+        }
+
+        if (engine === "whisper") {
+            const status = await LocalModelManager.getStatus("whisper")
+            if (!status.ready) return { error: status.error || "Whisper is not downloaded" }
+            return { transcriber: new WhisperTranscriber({ ...options }, this.context, this.onSegment, this.onError, this.onInterim) }
         }
 
         console.error(`Unknown STT engine: ${engine}`)

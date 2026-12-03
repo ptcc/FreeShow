@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { LyricsSession, type FollowAction, type FollowSettings, type Song } from "./lyricsSession"
+import { LyricsSession, type FollowAction, type FollowSettings, type Song, buildLyricsPrompt } from "./lyricsSession"
 
 const song: Song = {
     id: "song",
@@ -69,5 +69,27 @@ describe("LyricsSession", () => {
         expect(step(0, "pra sempre cantarei teu amor pra sempre")).toBe(null)
         // and at the end of the repeat, the bridge starts
         expect(step(0, "cantarei teu amor pra sempre cantarei teu amor pra sempre e algo diferente estou tao")).toEqual({ type: "play", index: 1, reason: "resolved" })
+    })
+})
+
+describe("buildLyricsPrompt", () => {
+    const slide = (key: string, text: string, isParent = true) => ({ sectionKey: key, isParent, type: "verse" as const, name: key, lines: text.split("/"), disabled: false })
+    const song = {
+        id: "s",
+        slides: [slide("v1", "Em Tuas mãos eu descansarei/Meu coração Te entrego"), slide("c", "Sim eu creio em Ti Jesus/Eu pertenço a Ti Jesus"), slide("v2", "Contigo vou aonde precisar"), slide("c", "Sim eu creio em Ti Jesus/Eu pertenço a Ti Jesus")]
+    }
+
+    it("has each text once, with the current and next slides last", () => {
+        const prompt = buildLyricsPrompt(song, 0)
+        expect(prompt.match(/Sim eu creio/g)?.length).toBe(1)
+        expect(prompt.endsWith("Sim eu creio em Ti Jesus Eu pertenço a Ti Jesus")).toBe(true)
+        expect(prompt.indexOf("Em Tuas mãos")).toBeGreaterThan(prompt.indexOf("Contigo vou"))
+    })
+
+    it("keeps the end when too long, cut at a word", () => {
+        const prompt = buildLyricsPrompt(song, 2, 40)
+        expect(prompt.length).toBeLessThanOrEqual(40)
+        expect(prompt.endsWith("Eu pertenço a Ti Jesus")).toBe(true)
+        expect(prompt.startsWith(" ")).toBe(false)
     })
 })

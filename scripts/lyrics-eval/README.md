@@ -14,6 +14,17 @@ python3 -m venv venv && ./venv/bin/pip install faster-whisper
 ./venv/bin/python scripts/lyrics-eval/whisper_stream.py song.mp4 song.json small 1.5 8 song.show
 ```
 
+To check the app's own Whisper engine (whisper.cpp, what FreeShow runs live) on the computer that
+will be used, replay a recording in real time through it (needs the Whisper download in FreeShow):
+
+```bash
+npx esbuild scripts/lyrics-eval/whisper_cpp_stream.ts --bundle --platform=node --outfile=whisper_cpp_stream.js
+node whisper_cpp_stream.js song.mp4 song.show song.cpp.json "$HOME/Library/Application Support/FreeShow/bin/whisper"
+```
+
+It prints how long each transcription takes (it keeps up if the average is well under 1.5 s), and the
+output can be simulated like any other transcript (step 3).
+
 `transcribe.ts` does the same with the Nemotron engine FreeShow ships today (it does not transcribe
 singing with a band: only the spoken parts come out).
 

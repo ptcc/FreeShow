@@ -10,7 +10,8 @@
     import { mediaDownloads } from "../../../stores"
     import { newToast } from "../../../utils/common"
 
-    const engine = "nemotron"
+    // local engine with a single download (model + runtime)
+    export let engine: "nemotron" | "whisper" = "nemotron"
 
     // STATUS
 
@@ -27,8 +28,8 @@
 
     // DOWNLOADS
 
-    // the whole multi-file download reports under one stable "nemotron" key
-    $: modelDownload = $mediaDownloads.get("nemotron")
+    // the whole multi-file download reports under one stable key (the engine id)
+    $: modelDownload = $mediaDownloads.get(engine)
     $: isModelDownloading = modelDownloadStarted || modelDownload?.status === "downloading"
 
     function getPercent(download: { progress: number; total: number } | undefined) {
@@ -36,14 +37,14 @@
         return ` ${Math.min(100, Math.floor((download.progress / download.total) * 100))}%`
     }
 
-    // NEMOTRON MODEL
+    // MODEL
 
     let modelDownloadStarted = false
     async function downloadModel() {
         if (isModelDownloading) return
         modelDownloadStarted = true
 
-        await requestMain(Main.AI_SETUP, { action: "download", engineId: "nemotron" }, undefined, 60 * 60 * 1000)
+        await requestMain(Main.AI_SETUP, { action: "download", engineId: engine }, undefined, 60 * 60 * 1000)
         modelDownloadStarted = false
 
         getStatus()

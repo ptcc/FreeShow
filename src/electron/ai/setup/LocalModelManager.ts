@@ -24,6 +24,7 @@ export class LocalModelManager {
     private static getManager(engineId: string) {
         // require lazily to avoid circular imports when models import these helpers
         if (engineId === "nemotron") return require("./models/nemotron").NemotronSetupManager
+        if (engineId === "whisper") return require("./models/whisper").WhisperSetupManager
         return null
     }
 
@@ -63,6 +64,11 @@ export class LocalModelManager {
             const integrity = await manager.checkIntegrity(modelDir)
             if (integrity === "ok") return { ready: true, localPath: modelDir }
             return { ready: false, error: `The local model is ${integrity}` }
+        }
+
+        if (engineId === "whisper") {
+            if (!manager.isPlatformSupported()) return { ready: false, unsupported: true, error: "Whisper transcription is not supported on this platform" }
+            return { ready: manager.isReady(), localPath: this.getEngineDir(engineId) }
         }
 
         const enginePath = customPath || this.getEnginePath(engineId)
@@ -110,7 +116,7 @@ export class LocalModelManager {
     static deleteModel = (engineId: string, modelId: string) => this.removePath(this.getModelPath(engineId, modelId))
     static deleteEngine = (engineId: string) => this.removePath(this.getEngineDir(engineId), true)
 
-    private static ENGINES = ["nemotron", "sherpa-onnx"]
+    private static ENGINES = ["nemotron", "sherpa-onnx", "whisper"]
     static async getDownloadedBinFiles() {
         const files = this.ENGINES.map((engineFolder) => {
             const filePath = path.join(BIN_DIR, engineFolder)

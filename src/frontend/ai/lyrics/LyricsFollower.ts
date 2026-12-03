@@ -4,8 +4,10 @@ import { getFirstActiveOutput, setOutput } from "../../components/helpers/output
 import { OutputHelper } from "../../components/helpers/OutputHelper"
 import { checkActionTrigger, getFewestOutputLines, updateOut } from "../../components/helpers/showActions"
 import { _show } from "../../components/helpers/shows"
+import { Main } from "../../../types/IPC/Main"
+import { sendMain } from "../../IPC/main"
 import { ai, aiLyricsCandidates, outLocked, outputs, showsCache } from "../../stores"
-import { getSongSectionType, LyricsSession, type FollowAction, type Song } from "./lyricsSession"
+import { buildLyricsPrompt, getSongSectionType, LyricsSession, type FollowAction, type Song } from "./lyricsSession"
 
 const PENDING_TIMEOUT = 30000
 
@@ -15,6 +17,8 @@ export class LyricsFollower {
     private static outputListener: Unsubscriber | null = null
     private static pendingTimeout: ReturnType<typeof setTimeout> | null = null
     private static pendingFrom = ""
+    private static contextListener: Unsubscriber | null = null
+    private static lastContext = ""
 
     static push(part: { text: string; interim?: boolean }) {
         const settings = get(ai).lyrics
@@ -35,6 +39,36 @@ export class LyricsFollower {
         this.session.reset()
         this.outputListener?.()
         this.outputListener = null
+        this.contextListener?.()
+        this.contextListener = null
+        this.lastContext = ""
+    }
+
+    /** while listening: give the speech recognition the lyrics of the song on the output */
+    static start() {
+        if (this.contextListener) return
+        this.contextListener = outputs.subscribe(() => {
+            try {
+                this.sendContext()
+            } catch (err) {
+                console.error("Lyrics context error:", err)
+            }
+        })
+    }
+
+    private static sendContext() {
+        const settings = get(ai).lyrics
+        let context = ""
+        const out = getFirstActiveOutput()?.out?.slide
+        if (settings?.mode && settings.mode !== "off" && out?.id && !out.type && typeof out.index === "number" && get(showsCache)[out.id]) {
+            const layoutId = this.getLayoutId(out)
+            const refs: LayoutRef[] = _show(out.id).layouts([layoutId]).ref()?.[0] || []
+            if (refs[out.index]) context = buildLyricsPrompt(this.getSong(out.id, layoutId, refs), out.index)
+        }
+
+        if (context === this.lastContext) return
+        this.lastContext = context
+        sendMain(Main.AI_STT_CONTEXT, { context })
     }
 
     private static process() {
