@@ -38,6 +38,7 @@ export type FollowAction = { type: "next_lines" } | { type: "play"; index: numbe
 
 const QUERY_WORDS = 16
 const MAX_HEARD = 400
+const MAX_INTERIM_WORDS = 5
 // after advancing to a new section, listen this many words to confirm (or correct) the choice
 const VERIFY_WORDS = 14
 // while waiting for the next section to start: ask the operator if still unsure after this many words
@@ -87,7 +88,9 @@ export class LyricsSession {
     push(part: { text: string; interim?: boolean }) {
         const words = normalizeWords(part.text)
         if (part.interim) {
-            this.interim = words
+            // an unstable result covers the last second or two: more words than can be sung in that time
+            // are the recognizer completing the line from the lyrics it was given (not heard yet)
+            this.interim = words.slice(0, MAX_INTERIM_WORDS)
         } else {
             this.interim = []
             this.heard = [...this.heard, ...words].slice(-MAX_HEARD)
@@ -239,7 +242,13 @@ export class LyricsSession {
         const order = getSectionOrder(song)
         const currentOccurrence = order.findIndex((o, i) => o.startIndex <= index && (order[i + 1]?.startIndex ?? Infinity) > index)
         // singing the same section again (very common for a chorus)
-        const repeatIndex = order[currentOccurrence]?.startIndex ?? index
+        // a section split over several slides of the same type (e.g. "Chorus" + "Chorus") repeats from its first slide
+        let repeatIndex = order[currentOccurrence]?.startIndex ?? index
+        for (let o = currentOccurrence - 1; o >= 0; o--) {
+            const prev = song.slides[order[o].startIndex]
+            if (order[o].startIndex !== order[o + 1].startIndex - countSlides(song, order[o].startIndex) || prev.type !== song.slides[index].type || prev.type === "other" || sameText(song, order[o].startIndex, repeatIndex)) break
+            repeatIndex = order[o].startIndex
+        }
 
         let best: number | null = nextIndex
         let options: number[] = nextIndex === null ? [] : [nextIndex]
@@ -309,6 +318,13 @@ function uniqueStarts(song: Song, indexes: number[]) {
         starts.push({ index, words: getVisibleLines(song.slides[index].lines, 0, 0).words.slice(0, 12) })
     })
     return starts
+}
+
+// slides in the section starting at this layout position (parent + children)
+function countSlides(song: Song, start: number) {
+    let count = 1
+    while (song.slides[start + count] && !song.slides[start + count].isParent) count++
+    return count
 }
 
 // the layout position with this text closest after the current one (or else the first)
