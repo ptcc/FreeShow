@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { alignTail, getAmbiguous, isNearSlideEnd, getSectionType, normalizeWords, predictNextSections, resolveByListening, wordSimilarity } from "./lyricsMatcher"
+import { alignTail, getAmbiguous, isNearSlideEnd, getSectionType, normalizeWords, predictNextSections, rankByListening, resolveByListening, wordSimilarity } from "./lyricsMatcher"
 
 const words = normalizeWords
 
@@ -98,6 +98,21 @@ describe("resolveByListening", () => {
 
     it("waits when unsure", () => {
         expect(resolveByListening(words("e o"), starts)).toBe(null)
+    })
+
+    it("favors the expected section when the words are close", () => {
+        const end = [
+            { index: 0, words: words("Eu me entrego a Ti Senhor meu Deus") },
+            { index: 1, words: words("O Teu querer vem fazer em mim") }
+        ]
+        const heard = words("o em teve te o e o teu meu meu deus")
+        expect(resolveByListening(heard, end)).toBe(null)
+        expect(resolveByListening(heard, [{ ...end[0], prior: 2 }, end[1]])).toBe(0)
+    })
+
+    it("trusts a single result only when it is far ahead", () => {
+        expect(rankByListening(words("eu me rendo a ti jesus"), starts)).toEqual({ index: 6, clear: true })
+        expect(rankByListening(words("me rendo a"), starts)?.clear).toBe(false)
     })
 })
 

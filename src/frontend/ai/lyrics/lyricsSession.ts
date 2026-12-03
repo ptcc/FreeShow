@@ -1,7 +1,7 @@
 // The decision logic of "follow singing", without any app state: it gets the heard words and the
 // song (as plain data) and says what to do. Used by LyricsFollower in the app, and by the offline
 // evaluation (scripts/lyrics-eval) to replay real recordings through the exact same logic.
-import { alignTail, getAmbiguous, getSectionType, normalizeWords, predictNextSections, resolveByListening, wordsLeftOnSlide, type SectionType } from "./lyricsMatcher"
+import { alignTail, type ListeningCandidate, getAmbiguous, getSectionType, normalizeWords, predictNextSections, rankByListening, resolveByListening, wordsLeftOnSlide, type SectionType } from "./lyricsMatcher"
 
 export interface SongSlide {
     /** key of the section this slide belongs to (parent slide id) */
@@ -49,6 +49,8 @@ const REPEATABLE: SectionType[] = ["chorus", "bridge", "tag", "outro"]
 const RELOCATE_WORDS = 10
 const RELOCATE_MIN_MATCHED = 5
 const RELOCATE_LEAD = 3
+// score bonus for the start of the song, after its last slide
+const END_PRIOR = 2
 
 export function getSongSectionType(globalGroup: string | undefined, group: string | null | undefined) {
     return getSectionType(globalGroup, group)
@@ -75,7 +77,7 @@ export class LyricsSession {
     private triggered = false
 
     // waiting for the first words of the next section to decide where to go
-    pending: { fromKey: string; startWord: number; starts: { index: number; words: string[] }[]; options: number[]; asked: boolean; lastWinner: number | null } | null = null
+    pending: { fromKey: string; startWord: number; starts: ListeningCandidate[]; options: number[]; asked: boolean; lastWinner: number | null } | null = null
     private sung: { songId: string; keys: string[] } = { songId: "", keys: [] }
 
     // a section change we just made, and the alternatives to check it against
@@ -283,7 +285,10 @@ export class LyricsSession {
         }
 
         // not sure (or the section might be sung again): decide with the first words of what comes next
-        this.pending = { fromKey: this.slideKey, startWord: this.wordCount() + this.wordsLeft, starts: uniqueStarts(song, [...likely, ...options, ...order.map((o) => o.startIndex)]), options, asked: false, lastWinner: null }
+        // after the last slide the song most likely starts again
+        const expected = nextIndex === null && order.length && !sameText(song, order[0].startIndex, index) ? [order[0].startIndex] : []
+        const starts = uniqueStarts(song, [...likely, ...options, ...order.map((o) => o.startIndex)]).map((s) => (expected.some((i) => sameText(song, i, s.index)) ? { ...s, prior: END_PRIOR } : s))
+        this.pending = { fromKey: this.slideKey, startWord: this.wordCount() + this.wordsLeft, starts, options, asked: false, lastWinner: null }
         if (settings.resolveByListening || options.length < 2) return null
 
         this.pending.asked = true
@@ -295,10 +300,11 @@ export class LyricsSession {
         if (!pending || !settings.resolveByListening) return null
 
         const heard = this.recentWords(pending.startWord).slice(-QUERY_WORDS)
-        const result = resolveByListening(heard, pending.starts)
-        // the same result twice in a row: a single (interim) result can be a hallucination
+        const ranked = rankByListening(heard, pending.starts)
+        const result = ranked?.index ?? null
+        // the same result twice in a row (a single interim result can be a hallucination), or one clear result
         // (an inconclusive result in between, e.g. a final with fewer words, does not reset it)
-        const winner = result !== null && result === pending.lastWinner ? result : null
+        const winner = result !== null && (result === pending.lastWinner || ranked!.clear) ? result : null
         if (result !== null) pending.lastWinner = result
 
         if (winner === null) {

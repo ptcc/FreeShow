@@ -270,19 +270,35 @@ export function getAmbiguous(candidates: Candidate[], margin = 0.75, max = 4): C
     return candidates.filter((c) => top - c.score <= margin).slice(0, max)
 }
 
+export interface ListeningCandidate {
+    index: number
+    words: string[]
+    // bonus for the expected candidates (e.g. the start of the song after its last slide)
+    prior?: number
+}
+
 /**
  * When a choice is ambiguous, keep listening: score each candidate by how well the newly heard words
- * match the *start* of that section. Returns the winner when it's clearly ahead.
+ * match the *start* of that section. Returns the winner when it's clearly ahead
+ * ("clear" when it is so far ahead that it does not need to be heard again to be trusted).
  */
-export function resolveByListening(heard: string[], candidateStarts: { index: number; words: string[] }[], minScore = 4, lead = 2, minMatched = 3): number | null {
+export function rankByListening(heard: string[], candidateStarts: ListeningCandidate[], minScore = 4, lead = 2, minMatched = 3): { index: number; clear: boolean } | null {
     if (heard.length < minMatched) return null
 
-    const scores = candidateStarts.map((c) => ({ index: c.index, ...alignTail(heard, c.words, heard.length, 0) }))
+    const scores = candidateStarts.map((c) => {
+        const result = alignTail(heard, c.words, heard.length, 0)
+        return { index: c.index, ...result, score: result.score + (result.matched ? c.prior || 0 : 0) }
+    })
     scores.sort((a, b) => b.score - a.score)
 
     const [first, second] = scores
     // short words like "e o" are weak evidence: require a few matched words
     if (!first || first.score < minScore || first.matched < minMatched) return null
-    if (second && first.score - second.score < lead) return null
-    return first.index
+    const ahead = second ? first.score - second.score : Infinity
+    if (ahead < lead) return null
+    return { index: first.index, clear: ahead >= 2 * lead && first.matched >= minMatched + 1 }
+}
+
+export function resolveByListening(heard: string[], candidateStarts: ListeningCandidate[], minScore = 4, lead = 2, minMatched = 3): number | null {
+    return rankByListening(heard, candidateStarts, minScore, lead, minMatched)?.index ?? null
 }
