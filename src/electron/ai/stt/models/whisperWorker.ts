@@ -194,7 +194,8 @@ export async function createWhisperCpp(runtimePath: string, modelPath: string, u
 
     const transcribe: WhisperTranscribe = async (audio, { language, prompt }) => {
         const buffer = audio.buffer.slice(audio.byteOffset, audio.byteOffset + audio.byteLength)
-        const { promise } = context.transcribeData(buffer, { language: language || "auto", prompt, temperature: 0, tokenTimestamps: true, maxLen: 1, maxContext: 0 })
+        // (no "maxContext: 0": whisper.cpp then ignores the prompt; each call starts without the previous text anyway)
+        const { promise } = context.transcribeData(buffer, { language: language || "auto", prompt, temperature: 0, tokenTimestamps: true, maxLen: 1 })
         const result = await promise
         return tokensToWords(result?.segments || [])
     }
